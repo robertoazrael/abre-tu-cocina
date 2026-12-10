@@ -1,0 +1,314 @@
+// Esquema único del "registro" de la cocina. Los tres entregables salen de aquí.
+// normalizarRegistro() valida y limpia cualquier entrada (del modelo o del formulario).
+
+import { analizarProducto, esNumero } from './costos.js';
+
+export const DIAS = ['lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado', 'domingo'];
+export const CANALES = ['whatsapp', 'instagram', 'facebook', 'telefono', 'otro'];
+export const PAGOS = ['efectivo', 'transferencia', 'tarjeta'];
+export const ESTILOS_CARTEL = ['calido', 'fresco', 'noche'];
+export const MAX_PRODUCTOS = 3;
+export const MAX_INGREDIENTES = 12;
+
+function texto(v, max = 120) {
+  if (typeof v !== 'string') return '';
+  return v.replace(/[\u0000-\u001f<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
+}
+
+function numero(v, { min = 0, max = 100000 } = {}) {
+  if (v === null || v === undefined || v === '') return null;
+  const n = typeof v === 'number' ? v : Number(String(v).replace(/[$,\s]/g, ''));
+  if (!Number.isFinite(n) || n < min || n > max) return null;
+  return Math.round(n * 100) / 100;
+}
+
+function slug(s, i) {
+  const base = texto(s, 40)
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '');
+  return base || `producto-${i + 1}`;
+}
+
+function normalizarDia(d) {
+  const t = texto(d, 20)
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '');
+  return DIAS.find((x) => x.normalize('NFD').replace(/[̀-ͯ]/g, '') === t) || null;
+}
+
+export function registroVacio() {
+  return {
+    negocio: { nombre: '', lema: '', zona: '' },
+    horario: { tipo: 'semanal', dias: [], horas: '', fecha: '', apartarHasta: '' },
+    entrega: { recoger: true, domicilio: false, costoEnvio: null, notaEntrega: '' },
+    pedido: { canal: 'whatsapp', contacto: '', anticipacion: '', pagos: ['efectivo'] },
+    productos: [],
+    meta: { modo: 'margen', porcentaje: 40 },
+    textos: { anuncio: '', cierre: '', faq: [] },
+    cartel: { estilo: 'calido', titular: '' },
+  };
+}
+
+export function productoVacio(i = 0) {
+  return {
+    id: `producto-${i + 1}`,
+    nombre: '',
+    descripcion: '',
+    emoji: '',
+    unidad: 'pieza',
+    ingredientes: [{ nombre: '', costo: null }],
+    rendimiento: null,
+    empaque: null,
+    otrosCostos: null,
+    precioManual: null,
+  };
+}
+
+function soloEmoji(v) {
+  const t = typeof v === 'string' ? v.trim() : '';
+  if (!t) return '';
+  const m = t.match(/\p{Extended_Pictographic}(️|‍\p{Extended_Pictographic})*/u);
+  return m ? m[0] : '';
+}
+
+/** Devuelve { registro, errores } — errores describe lo que se descartó o corrigió. */
+export function normalizarRegistro(raw) {
+  const errores = [];
+  const base = registroVacio();
+  const r = raw && typeof raw === 'object' ? raw : {};
+
+  base.negocio.nombre = texto(r.negocio?.nombre, 50);
+  base.negocio.lema = texto(r.negocio?.lema, 80);
+  base.negocio.zona = texto(r.negocio?.zona, 60);
+
+  const h = r.horario || {};
+  base.horario.tipo = h.tipo === 'temporada' ? 'temporada' : 'semanal';
+  const dias = Array.isArray(h.dias) ? h.dias.map(normalizarDia).filter(Boolean) : [];
+  base.horario.dias = DIAS.filter((d) => dias.includes(d));
+  base.horario.horas = texto(h.horas, 60);
+  base.horario.fecha = texto(h.fecha, 60);
+  base.horario.apartarHasta = texto(h.apartarHasta, 60);
+
+  const e = r.entrega || {};
+  base.entrega.recoger = e.recoger !== false;
+  base.entrega.domicilio = e.domicilio === true;
+  base.entrega.costoEnvio = numero(e.costoEnvio, { max: 1000 });
+  base.entrega.notaEntrega = texto(e.notaEntrega, 100);
+  if (!base.entrega.recoger && !base.entrega.domicilio) base.entrega.recoger = true;
+
+  const p = r.pedido || {};
+  base.pedido.canal = CANALES.includes(p.canal) ? p.canal : 'whatsapp';
+  base.pedido.contacto = texto(p.contacto, 60);
+  base.pedido.anticipacion = texto(p.anticipacion, 80);
+  const pagos = Array.isArray(p.pagos) ? p.pagos.filter((x) => PAGOS.includes(x)) : [];
+  base.pedido.pagos = pagos.length ? [...new Set(pagos)] : ['efectivo'];
+
+  const prods = Array.isArray(r.productos) ? r.productos : [];
+  if (prods.length > MAX_PRODUCTOS) errores.push(`Solo se aceptan ${MAX_PRODUCTOS} productos; se ignoraron los demás.`);
+  const ids = new Set();
+  base.productos = prods.slice(0, MAX_PRODUCTOS).map((x, i) => {
+    let id = slug(x?.id || x?.nombre, i);
+    while (ids.has(id)) id = `${id}-${i + 1}`;
+    ids.add(id);
+    const ings = Array.isArray(x?.ingredientes) ? x.ingredientes : [];
+    if (ings.length > MAX_INGREDIENTES) errores.push(`"${x?.nombre}": máximo ${MAX_INGREDIENTES} ingredientes.`);
+    return {
+      id,
+      nombre: texto(x?.nombre, 40),
+      descripcion: texto(x?.descripcion, 120),
+      emoji: soloEmoji(x?.emoji),
+      unidad: texto(x?.unidad, 20) || 'pieza',
+      ingredientes: ings
+        .slice(0, MAX_INGREDIENTES)
+        .map((g) => ({ nombre: texto(g?.nombre, 40), costo: numero(g?.costo, { max: 50000 }) }))
+        .filter((g) => g.nombre || g.costo !== null),
+      rendimiento: numero(x?.rendimiento, { min: 0.01, max: 5000 }),
+      empaque: numero(x?.empaque, { max: 1000 }),
+      otrosCostos: numero(x?.otrosCostos, { max: 20000 }),
+      precioManual: numero(x?.precioManual, { min: 1, max: 20000 }),
+    };
+  });
+  base.productos.forEach((x, i) => {
+    if (!x.nombre) errores.push(`El producto ${i + 1} no tiene nombre.`);
+  });
+
+  const m = r.meta || {};
+  base.meta.modo = m.modo === 'recargo' ? 'recargo' : 'margen';
+  const pct = numero(m.porcentaje, { min: 0, max: 1000 });
+  base.meta.porcentaje = pct ?? 40;
+
+  const t = r.textos || {};
+  base.textos.anuncio = texto(t.anuncio, 280);
+  base.textos.cierre = texto(t.cierre, 120);
+  base.textos.faq = (Array.isArray(t.faq) ? t.faq : [])
+    .slice(0, 5)
+    .map((q) => ({ p: texto(q?.p, 90), r: texto(q?.r, 200) }))
+    .filter((q) => q.p && q.r);
+
+  const c = r.cartel || {};
+  base.cartel.estilo = ESTILOS_CARTEL.includes(c.estilo) ? c.estilo : 'calido';
+  base.cartel.titular = texto(c.titular, 40);
+
+  return { registro: base, errores };
+}
+
+/** Qué falta para poder publicar (no lo que falta para costear: eso lo dice costos.js). */
+export function faltantesPublicacion(reg) {
+  const f = [];
+  if (!reg.negocio.nombre) f.push({ campo: 'negocio.nombre', motivo: 'Nombre del negocio' });
+  if (!reg.productos.length) f.push({ campo: 'productos', motivo: 'Al menos un producto' });
+  if (reg.horario.tipo === 'semanal' && !reg.horario.dias.length)
+    f.push({ campo: 'horario.dias', motivo: 'Qué días vendes' });
+  if (reg.horario.tipo === 'temporada' && !reg.horario.fecha)
+    f.push({ campo: 'horario.fecha', motivo: 'Para qué fecha vendes' });
+  if (!reg.horario.horas) f.push({ campo: 'horario.horas', motivo: 'Horario de entrega o recogida' });
+  if (!reg.pedido.contacto) f.push({ campo: 'pedido.contacto', motivo: 'Cómo te contactan para pedir' });
+  return f;
+}
+
+/** Texto legible de días y horario, igual para menú, cartel y anuncio. */
+export function textoCuando(reg) {
+  const h = reg.horario;
+  if (h.tipo === 'temporada') {
+    const partes = [h.fecha && `Para el ${h.fecha}`, h.horas, h.apartarHasta && `Aparta antes del ${h.apartarHasta}`];
+    return partes.filter(Boolean).join(' · ');
+  }
+  const d = h.dias;
+  let dias = '';
+  if (d.length === 7) dias = 'Todos los días';
+  else if (d.length === 1) dias = cap(d[0]);
+  else if (d.length > 1) dias = cap(d.slice(0, -1).join(', ')) + ' y ' + d[d.length - 1];
+  return [dias, h.horas].filter(Boolean).join(' · ');
+}
+
+export function textoEntrega(reg) {
+  const e = reg.entrega;
+  const partes = [];
+  if (e.recoger) partes.push('Pasa a recoger');
+  if (e.domicilio) partes.push(esNumero(e.costoEnvio) && e.costoEnvio > 0 ? `Envío a domicilio (+$${e.costoEnvio})` : 'Envío a domicilio');
+  return partes.join(' · ');
+}
+
+export const NOMBRE_CANAL = {
+  whatsapp: 'WhatsApp',
+  instagram: 'Instagram',
+  facebook: 'Facebook',
+  telefono: 'Teléfono',
+  otro: 'Mensaje',
+};
+
+function cap(s) {
+  return s ? s[0].toUpperCase() + s.slice(1) : s;
+}
+
+/**
+ * Menú PÚBLICO: solo lo que el cliente debe ver. Sin costos, sin ingredientes con precio,
+ * sin margen, sin domicilio. Productos sin precio de venta no se publican.
+ */
+export function menuPublico(reg) {
+  const productos = [];
+  const omitidos = [];
+  for (const p of reg.productos) {
+    const a = analizarProducto(p, reg.meta);
+    if (!a.precioVenta) {
+      omitidos.push(p.nombre || p.id);
+      continue;
+    }
+    productos.push({
+      id: p.id,
+      nombre: p.nombre,
+      descripcion: p.descripcion,
+      emoji: p.emoji,
+      unidad: p.unidad,
+      precio: a.precioVenta,
+    });
+  }
+  return {
+    menu: {
+      v: 1,
+      nombre: reg.negocio.nombre,
+      lema: reg.negocio.lema,
+      zona: reg.negocio.zona,
+      cuando: textoCuando(reg),
+      tipo: reg.horario.tipo,
+      entrega: textoEntrega(reg),
+      recoger: reg.entrega.recoger,
+      domicilio: reg.entrega.domicilio,
+      costoEnvio: reg.entrega.costoEnvio,
+      notaEntrega: reg.entrega.notaEntrega,
+      canal: reg.pedido.canal,
+      contacto: reg.pedido.contacto,
+      anticipacion: reg.pedido.anticipacion,
+      pagos: reg.pedido.pagos,
+      productos,
+      faq: reg.textos.faq,
+      estilo: reg.cartel.estilo,
+    },
+    omitidos,
+  };
+}
+
+// --- Enlace autocontenido: el menú público viaja en el #hash (abre en incógnito, sin servidor) ---
+
+export function codificar(obj) {
+  const bytes = new TextEncoder().encode(JSON.stringify(obj));
+  let bin = '';
+  for (const b of bytes) bin += String.fromCharCode(b);
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+export function decodificar(s) {
+  const b64 = s.replace(/-/g, '+').replace(/_/g, '/');
+  const bin = atob(b64 + '==='.slice((b64.length + 3) % 4));
+  const bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
+  return JSON.parse(new TextDecoder().decode(bytes));
+}
+
+/** Número para wa.me solo si parece teléfono (10+ dígitos). */
+export function numeroWhatsApp(contacto) {
+  const d = String(contacto || '').replace(/\D/g, '');
+  if (d.length < 10 || d.length > 15) return null;
+  return d.length === 10 ? `52${d}` : d;
+}
+
+/** Especificación del cartel: SIEMPRE derivada del menú público (mismos precios y horarios). */
+export function specCartel(menu, cartel = {}) {
+  return {
+    tamano: 1080,
+    estilo: ESTILOS_CARTEL.includes(cartel.estilo) ? cartel.estilo : 'calido',
+    titular: cartel.titular || 'Hecho en casa',
+    nombre: menu.nombre,
+    lema: menu.lema,
+    zona: menu.zona,
+    lineas: menu.productos.map((p) => ({ emoji: p.emoji, nombre: p.nombre, precio: p.precio, unidad: p.unidad })),
+    cuando: menu.cuando,
+    entrega: menu.entrega,
+    contacto: menu.contacto,
+    canal: menu.canal,
+  };
+}
+
+function precioTexto(n) {
+  return '$' + (Number.isInteger(n) ? n : n.toFixed(2));
+}
+
+/** Texto listo para pegar en WhatsApp / Instagram, con los mismos precios del menú. */
+export function textoCompartir(menu, textos = {}, enlace = '') {
+  const l = [];
+  l.push(`*${menu.nombre}*${menu.lema ? ' — ' + menu.lema : ''}`);
+  if (textos.anuncio) l.push(textos.anuncio);
+  l.push('');
+  for (const p of menu.productos) l.push(`${p.emoji || '•'} ${p.nombre} — ${precioTexto(p.precio)}${p.unidad && p.unidad !== 'pieza' ? ' el ' + p.unidad : ''}`);
+  l.push('');
+  if (menu.cuando) l.push(`📅 ${menu.cuando}`);
+  if (menu.entrega) l.push(`🛍️ ${menu.entrega}`);
+  if (menu.contacto) l.push(`📲 Pide por ${NOMBRE_CANAL[menu.canal] || 'mensaje'}: ${menu.contacto}`);
+  if (menu.pagos?.length) l.push(`💵 Pago: ${menu.pagos.join(' o ')}`);
+  if (textos.cierre) l.push('', textos.cierre);
+  if (enlace) l.push('', `Menú y pedidos: ${enlace}`);
+  return l.join('\n');
+}

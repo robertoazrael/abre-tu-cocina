@@ -1,0 +1,313 @@
+<!doctype html>
+<html lang="es-MX">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="robots" content="noindex" />
+    <title>Menú</title>
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🍲</text></svg>" />
+    <!--DATOS-->
+    <style>
+      :root { --f: #fff8ee; --t: #2b1d14; --t2: #6e5646; --a: #c8402b; --s: #f6ead9; --b: #ead9c4; --v: #2f6b4f; --sans: system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', sans-serif; --serif: Georgia, 'Times New Roman', serif; }
+      body.fresco { --f: #f1f8f2; --a: #2f7a55; --s: #dcefe1; --b: #cfe7d6; }
+      body.noche { --f: #1c1714; --t: #fff4e6; --t2: #d9c6ae; --a: #f2b33d; --s: #2c2420; --b: #3a302a; }
+      * { box-sizing: border-box; }
+      body { margin: 0; font: 16px/1.45 var(--sans); background: var(--f); color: var(--t); }
+      button, input, select, textarea { font: inherit; color: inherit; }
+      .w { max-width: 520px; margin: 0 auto; padding: 0 16px 110px; }
+      header.cab { text-align: center; padding: 26px 16px 14px; }
+      .picado { height: 26px; background: repeating-linear-gradient(90deg, #c8402b 0 40px, #e58f2a 40px 80px, #2f6b4f 80px 120px, #d9467a 120px 160px, #3d6fb6 160px 200px); -webkit-mask: linear-gradient(#000 60%, transparent 60%), repeating-linear-gradient(90deg, #000 0 20px, transparent 20px 40px); mask: linear-gradient(#000 60%, transparent 60%), repeating-linear-gradient(90deg, #000 0 20px, transparent 20px 40px); opacity: 0.9; }
+      h1 { font: 700 32px/1.1 var(--serif); margin: 6px 0 4px; }
+      .lema { color: var(--t2); font-style: italic; margin: 0; }
+      .info { display: grid; gap: 6px; background: var(--s); border-radius: 14px; padding: 12px 14px; margin: 14px 0; font-size: 15px; }
+      nav.tabs { position: sticky; top: 0; z-index: 4; display: flex; gap: 6px; padding: 10px 0; background: var(--f); }
+      nav.tabs button { flex: 1; border: 1.5px solid var(--b); background: transparent; border-radius: 99px; padding: 9px 6px; font-weight: 700; font-size: 14px; cursor: pointer; }
+      nav.tabs button[aria-selected='true'] { background: var(--a); color: #fff; border-color: var(--a); }
+      body.noche nav.tabs button[aria-selected='true'] { color: #1c1714; }
+      .prod { display: flex; gap: 12px; align-items: center; padding: 14px; border: 1px solid var(--b); border-radius: 16px; margin-bottom: 10px; background: rgba(255, 255, 255, 0.55); }
+      body.noche .prod { background: rgba(255, 255, 255, 0.04); }
+      .prod .e { font-size: 34px; width: 46px; text-align: center; flex: none; }
+      .prod .n { font-weight: 750; font-size: 17px; }
+      .prod .d { font-size: 14px; color: var(--t2); }
+      .prod .p { margin-left: auto; font-weight: 850; font-size: 20px; color: var(--a); white-space: nowrap; text-align: right; }
+      .prod .p small { display: block; font-size: 12px; color: var(--t2); font-weight: 600; }
+      .q { display: flex; align-items: center; gap: 6px; margin-left: auto; }
+      .q button { width: 38px; height: 38px; border-radius: 50%; border: 1.5px solid var(--b); background: transparent; font-size: 20px; font-weight: 700; cursor: pointer; }
+      .q span { min-width: 22px; text-align: center; font-weight: 800; }
+      .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; border: 0; border-radius: 14px; padding: 13px 16px; font-weight: 800; cursor: pointer; min-height: 48px; text-decoration: none; }
+      .prim { background: var(--a); color: #fff; }
+      body.noche .prim { color: #1c1714; }
+      .sec { background: transparent; border: 1.5px solid var(--b); }
+      .verde { background: #25a35a; color: #fff; }
+      .ancho { width: 100%; }
+      .btn[disabled] { opacity: 0.45; cursor: not-allowed; }
+      .chico { min-height: 36px; padding: 7px 11px; font-size: 13px; border-radius: 10px; }
+      label.c { display: block; margin: 10px 0; }
+      label.c span { display: block; font-weight: 650; font-size: 14px; margin-bottom: 4px; }
+      input[type='text'], input[type='tel'], select, textarea { width: 100%; padding: 11px 12px; border: 1.5px solid var(--b); border-radius: 12px; background: transparent; min-height: 46px; }
+      textarea { min-height: 70px; }
+      .seg { display: flex; gap: 6px; }
+      .seg button { flex: 1; padding: 10px; border-radius: 11px; border: 1.5px solid var(--b); background: transparent; font-weight: 650; cursor: pointer; }
+      .seg button[aria-pressed='true'] { background: var(--t); color: var(--f); border-color: var(--t); }
+      .total { position: fixed; bottom: 0; left: 0; right: 0; padding: 12px 16px max(12px, env(safe-area-inset-bottom)); background: var(--f); border-top: 1px solid var(--b); }
+      .total .in { max-width: 520px; margin: 0 auto; display: flex; gap: 12px; align-items: center; }
+      .total b { font-size: 22px; }
+      .caja { border: 1px solid var(--b); border-radius: 16px; padding: 14px; margin-bottom: 12px; }
+      .ticket { white-space: pre-wrap; font-family: ui-monospace, Menlo, monospace; font-size: 14px; background: var(--s); border-radius: 12px; padding: 12px; }
+      .faq dt { font-weight: 750; margin-top: 10px; }
+      .faq dd { margin: 2px 0 0; color: var(--t2); }
+      .peq { font-size: 13px; color: var(--t2); }
+      .stats { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; margin-bottom: 12px; }
+      .stats div { background: var(--s); border-radius: 12px; padding: 10px; text-align: center; }
+      .stats b { display: block; font-size: 22px; }
+      .com { border: 1px solid var(--b); border-left: 5px solid var(--a); border-radius: 12px; padding: 12px; margin-bottom: 10px; }
+      .com[data-e='preparando'] { border-left-color: #e58f2a; }
+      .com[data-e='listo'] { border-left-color: #3d6fb6; }
+      .com[data-e='entregado'], .com[data-e='cancelado'] { border-left-color: var(--b); opacity: 0.65; }
+      .com .top { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+      .estado { font-size: 11px; font-weight: 800; text-transform: uppercase; padding: 3px 8px; border-radius: 6px; background: var(--s); }
+      .acc { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+      .aviso { background: #fff4e0; color: #8a4b06; border-radius: 12px; padding: 10px 12px; font-size: 13px; margin: 10px 0; }
+      .prep { list-style: none; padding: 0; margin: 0; }
+      .prep li { display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px dashed var(--b); font-weight: 650; }
+      .vacio { text-align: center; color: var(--t2); padding: 30px 10px; }
+      footer { text-align: center; font-size: 12px; color: var(--t2); margin-top: 26px; }
+      #imprimir { display: none; }
+      @media print {
+        body > *:not(#imprimir) { display: none !important; }
+        #imprimir { display: block; color: #000; font: 13px/1.4 ui-monospace, Menlo, monospace; }
+        #imprimir .t { page-break-inside: avoid; border-bottom: 1px dashed #000; padding: 10px 0; white-space: pre-wrap; }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="picado"></div>
+    <div id="raiz"></div>
+    <div id="imprimir"></div>
+    <script>
+      (function () {
+        'use strict';
+        var raiz = document.getElementById('raiz');
+        var M = null;
+        var parametros = new URLSearchParams(location.hash.slice(1));
+        try {
+          if (window.__MENU__) M = window.__MENU__;
+          else if (parametros.get('m')) {
+            var b64 = parametros.get('m').replace(/-/g, '+').replace(/_/g, '/');
+            var bin = atob(b64 + '==='.slice((b64.length + 3) % 4));
+            var bytes = new Uint8Array(bin.length);
+            for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+            M = JSON.parse(new TextDecoder().decode(bytes));
+          }
+        } catch (e) { M = null; }
+
+        if (!M || !Array.isArray(M.productos)) {
+          raiz.innerHTML = '<div class="w"><header class="cab"><h1>Menú no encontrado</h1><p class="lema">El enlace está incompleto. Pide de nuevo el enlace a la cocina.</p></header></div>';
+          return;
+        }
+
+        var KIT = !!window.__KIT__;
+        var vista = parametros.get('v') || (KIT ? 'menu' : 'menu');
+        var cocina = KIT || vista === 'cocina';
+        var CANAL = { whatsapp: 'WhatsApp', instagram: 'Instagram', facebook: 'Facebook', telefono: 'Teléfono', otro: 'mensaje' };
+        var claveCom = 'comandas:' + (M.nombre || 'cocina').toLowerCase().replace(/[^a-z0-9]+/g, '-');
+        var carrito = {};
+        var form = { nombre: '', tel: '', modo: M.recoger !== false ? 'recoger' : 'domicilio', dir: '', hora: '', pago: (M.pagos && M.pagos[0]) || 'efectivo', notas: '' };
+        var ultimo = null;
+
+        document.title = M.nombre + ' · Menú';
+        if (M.estilo === 'noche' || M.estilo === 'fresco') document.body.classList.add(M.estilo);
+
+        function h(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+        function $(n) { return '$' + (Math.round(n) === n ? n : n.toFixed(2)); }
+        function wa(c) { var d = String(c || '').replace(/\D/g, ''); if (d.length < 10 || d.length > 15) return null; return d.length === 10 ? '52' + d : d; }
+        function comandas() { try { return JSON.parse(localStorage.getItem(claveCom)) || []; } catch (e) { return []; } }
+        function guardarCom(l) { localStorage.setItem(claveCom, JSON.stringify(l)); }
+        function envio() { return form.modo === 'domicilio' && M.costoEnvio ? M.costoEnvio : 0; }
+        function lineas() { return M.productos.filter(function (p) { return carrito[p.id] > 0; }).map(function (p) { return { id: p.id, nombre: p.nombre, cant: carrito[p.id], precio: p.precio, sub: p.precio * carrito[p.id] }; }); }
+        function subtotal() { return lineas().reduce(function (s, l) { return s + l.sub; }, 0); }
+
+        function cabecera() {
+          var html = '<header class="cab"><h1>' + h(M.nombre) + '</h1>' + (M.lema ? '<p class="lema">' + h(M.lema) + '</p>' : '') + '</header>';
+          var tabs = [['menu', 'Menú'], ['pedido', cocina ? 'Nueva comanda' : 'Hacer pedido']];
+          if (cocina) tabs.push(['cocina', 'Comandas']);
+          html += '<nav class="tabs">' + tabs.map(function (t) { return '<button data-v="' + t[0] + '" aria-selected="' + (vista === t[0]) + '">' + t[1] + '</button>'; }).join('') + '</nav>';
+          return html;
+        }
+
+        function vistaMenu() {
+          var h1 = M.productos.map(function (p) {
+            return '<div class="prod"><div class="e">' + h(p.emoji || '🍽️') + '</div><div><div class="n">' + h(p.nombre) + '</div>' + (p.descripcion ? '<div class="d">' + h(p.descripcion) + '</div>' : '') + '</div><div class="p">' + $(p.precio) + (p.unidad && p.unidad !== 'pieza' ? '<small>el ' + h(p.unidad) + '</small>' : '') + '</div></div>';
+          }).join('');
+          var info = '<div class="info">' +
+            (M.cuando ? '<div>📅 <b>' + h(M.cuando) + '</b></div>' : '') +
+            (M.entrega ? '<div>🛍️ ' + h(M.entrega) + (M.notaEntrega ? ' · ' + h(M.notaEntrega) : '') + '</div>' : '') +
+            (M.zona ? '<div>📍 ' + h(M.zona) + '</div>' : '') +
+            (M.contacto ? '<div>📲 Pide por ' + CANAL[M.canal] + ': <b>' + h(M.contacto) + '</b></div>' : '') +
+            (M.anticipacion ? '<div>⏰ ' + h(M.anticipacion) + '</div>' : '') +
+            (M.pagos && M.pagos.length ? '<div>💵 Pago: ' + h(M.pagos.join(' o ')) + '</div>' : '') + '</div>';
+          var faq = M.faq && M.faq.length ? '<h3>Preguntas frecuentes</h3><dl class="faq">' + M.faq.map(function (q) { return '<dt>' + h(q.p) + '</dt><dd>' + h(q.r) + '</dd>'; }).join('') + '</dl>' : '';
+          return h1 + info + '<button class="btn prim ancho" data-ir="pedido">Hacer mi pedido →</button>' + faq;
+        }
+
+        function vistaPedido() {
+          if (ultimo) return vistaConfirmacion();
+          var prods = M.productos.map(function (p) {
+            var c = carrito[p.id] || 0;
+            return '<div class="prod"><div class="e">' + h(p.emoji || '🍽️') + '</div><div><div class="n">' + h(p.nombre) + '</div><div class="d">' + $(p.precio) + (p.unidad && p.unidad !== 'pieza' ? ' el ' + h(p.unidad) : '') + '</div></div><div class="q"><button data-q="' + h(p.id) + '" data-d="-1" aria-label="Menos">−</button><span>' + c + '</span><button data-q="' + h(p.id) + '" data-d="1" aria-label="Más">+</button></div></div>';
+          }).join('');
+          var modos = '';
+          if (M.recoger !== false && M.domicilio) modos = '<label class="c"><span>Entrega</span><div class="seg"><button data-modo="recoger" aria-pressed="' + (form.modo === 'recoger') + '">Paso a recoger</button><button data-modo="domicilio" aria-pressed="' + (form.modo === 'domicilio') + '">A domicilio' + (M.costoEnvio ? ' (+' + $(M.costoEnvio) + ')' : '') + '</button></div></label>';
+          var pagos = (M.pagos || ['efectivo']).map(function (p) { return '<option ' + (form.pago === p ? 'selected' : '') + '>' + h(p) + '</option>'; }).join('');
+          return (cocina ? '<p class="peq">Anota aquí los pedidos que te llegan por mensaje o en persona.</p>' : '') + prods +
+            '<div class="caja">' +
+            '<label class="c"><span>' + (cocina ? 'Nombre del cliente' : 'Tu nombre') + '</span><input type="text" maxlength="50" data-f="nombre" value="' + h(form.nombre) + '"></label>' +
+            (cocina ? '<label class="c"><span>Teléfono (opcional)</span><input type="tel" maxlength="20" data-f="tel" value="' + h(form.tel) + '"></label>' : '') +
+            modos +
+            (form.modo === 'domicilio' ? '<label class="c"><span>Dirección de entrega</span><input type="text" maxlength="120" data-f="dir" value="' + h(form.dir) + '"></label>' : '') +
+            '<label class="c"><span>¿A qué hora?</span><input type="text" maxlength="40" data-f="hora" placeholder="' + h(M.cuando || '') + '" value="' + h(form.hora) + '"></label>' +
+            '<label class="c"><span>Forma de pago</span><select data-f="pago">' + pagos + '</select></label>' +
+            '<label class="c"><span>Notas</span><textarea maxlength="200" data-f="notas" placeholder="Sin cebolla, extra salsa…">' + h(form.notas) + '</textarea></label>' +
+            '</div>';
+        }
+
+        function textoPedido(c) {
+          var l = ['Hola ' + M.nombre + ', quiero hacer un pedido:', ''];
+          c.items.forEach(function (i) { l.push('• ' + i.cant + ' × ' + i.nombre + ' — ' + $(i.sub)); });
+          if (c.envio) l.push('• Envío — ' + $(c.envio));
+          l.push('', 'Total: ' + $(c.total), 'Nombre: ' + c.nombre);
+          l.push('Entrega: ' + (c.modo === 'domicilio' ? 'a domicilio' + (c.dir ? ' (' + c.dir + ')' : '') : 'paso a recoger'));
+          if (c.hora) l.push('Hora: ' + c.hora);
+          l.push('Pago: ' + c.pago);
+          if (c.notas) l.push('Notas: ' + c.notas);
+          return l.join('\n');
+        }
+
+        function vistaConfirmacion() {
+          var c = ultimo;
+          var t = textoPedido(c);
+          var num = wa(M.contacto);
+          var botones = cocina
+            ? '<button class="btn prim ancho" data-ir="cocina">Ver comandas</button>'
+            : (M.canal === 'whatsapp' && num ? '<a class="btn verde ancho" target="_blank" rel="noopener" href="https://wa.me/' + num + '?text=' + encodeURIComponent(t) + '">Enviar por WhatsApp</a>' : '') +
+              '<button class="btn sec ancho" style="margin-top:8px" data-copiar="1">Copiar mi pedido</button>';
+          return '<div class="caja"><h2 style="margin-top:0">' + (cocina ? 'Comanda #' + c.folio + ' registrada ✓' : '¡Tu pedido está listo para enviar!') + '</h2>' +
+            (cocina ? '' : '<p class="peq">Mándalo a la cocina para que te lo confirme' + (M.contacto ? ' (' + CANAL[M.canal] + ': ' + h(M.contacto) + ')' : '') + '.</p>') +
+            '<div class="ticket">' + h(t) + '</div><div style="margin-top:12px">' + botones + '</div>' +
+            '<button class="btn sec ancho" style="margin-top:8px" data-otro="1">' + (cocina ? 'Anotar otra comanda' : 'Hacer otro pedido') + '</button></div>' +
+            (!cocina ? '<p class="peq">Demo: este pedido también se guardó en este dispositivo para que veas cómo llegaría al panel de comandas de la cocina.</p>' : '');
+        }
+
+        var SIG = { nuevo: 'preparando', preparando: 'listo', listo: 'entregado' };
+        var ETQ = { nuevo: 'Empezar a preparar', preparando: 'Marcar listo', listo: 'Marcar entregado' };
+
+        function vistaCocina() {
+          var l = comandas();
+          var activas = l.filter(function (c) { return c.estado !== 'entregado' && c.estado !== 'cancelado'; });
+          var porCobrar = activas.reduce(function (s, c) { return s + c.total; }, 0);
+          var vendido = l.filter(function (c) { return c.estado !== 'cancelado'; }).reduce(function (s, c) { return s + c.total; }, 0);
+          var prep = {};
+          activas.forEach(function (c) { c.items.forEach(function (i) { prep[i.nombre] = (prep[i.nombre] || 0) + i.cant; }); });
+          var html = '<div class="aviso">Panel local: las comandas se guardan solo en este dispositivo. ' + (KIT ? '' : 'Descarga tu kit para usarlo siempre en tu celular.') + '</div>' +
+            '<div class="stats"><div><b>' + activas.length + '</b><span class="peq">activas</span></div><div><b>' + $(porCobrar) + '</b><span class="peq">por cobrar</span></div><div><b>' + $(vendido) + '</b><span class="peq">total vendido</span></div></div>';
+          var prepK = Object.keys(prep);
+          html += '<div class="caja"><b>🍳 Para preparar</b>' + (prepK.length ? '<ul class="prep">' + prepK.map(function (k) { return '<li><span>' + h(k) + '</span><span>' + prep[k] + '</span></li>'; }).join('') + '</ul>' : '<p class="peq">Nada pendiente.</p>') + '</div>';
+          if (!l.length) html += '<div class="vacio">Aún no hay comandas.<br><br><button class="btn prim" data-ir="pedido">+ Anotar la primera</button></div>';
+          html += l.slice().reverse().map(function (c) {
+            return '<div class="com" data-e="' + c.estado + '"><div class="top"><b>#' + c.folio + ' · ' + h(c.nombre || 'Sin nombre') + '</b><span class="estado">' + c.estado + '</span></div>' +
+              '<div class="peq">' + h(c.items.map(function (i) { return i.cant + '× ' + i.nombre; }).join(', ')) + '</div>' +
+              '<div class="peq">' + (c.modo === 'domicilio' ? '🛵 Domicilio' : '🛍️ Recoge') + (c.hora ? ' · ⏰ ' + h(c.hora) : '') + ' · ' + h(c.pago) + ' · <b>' + $(c.total) + '</b>' + (c.origen === 'cliente' ? ' · vía menú' : '') + '</div>' +
+              (c.notas ? '<div class="peq">📝 ' + h(c.notas) + '</div>' : '') +
+              '<div class="acc">' + (SIG[c.estado] ? '<button class="btn prim chico" data-avanzar="' + c.id + '">' + ETQ[c.estado] + '</button>' : '') +
+              '<button class="btn sec chico" data-imp="' + c.id + '">🖨 Imprimir</button>' +
+              (c.estado !== 'cancelado' && c.estado !== 'entregado' ? '<button class="btn sec chico" data-cancelar="' + c.id + '">Cancelar</button>' : '') + '</div></div>';
+          }).join('');
+          if (l.length) html += '<div class="acc" style="margin-top:14px"><button class="btn sec chico" data-imp="todas">🖨 Imprimir / PDF todas</button><button class="btn sec chico" data-csv="1">⬇ Exportar Excel (CSV)</button><button class="btn sec chico" data-borrar="1">Borrar todo</button></div>';
+          return html;
+        }
+
+        function render() {
+          var cuerpo = vista === 'pedido' ? vistaPedido() : vista === 'cocina' && cocina ? vistaCocina() : vistaMenu();
+          raiz.innerHTML = '<div class="w">' + cabecera() + cuerpo + '<footer>Hecho con Abre tu cocina · Precios en MXN</footer></div>' + (vista === 'pedido' && !ultimo ? barraTotal() : '');
+        }
+
+        function barraTotal() {
+          var s = subtotal();
+          var t = s + (s ? envio() : 0);
+          return '<div class="total"><div class="in"><div><span class="peq">Total</span><br><b>' + $(t) + '</b></div><button class="btn prim" style="flex:1" data-enviar="1" ' + (s ? '' : 'disabled') + '>' + (cocina ? 'Registrar comanda' : 'Armar mi pedido') + '</button></div></div>';
+        }
+
+        function nuevaComanda() {
+          var items = lineas();
+          if (!items.length) return;
+          if (!form.nombre.trim()) { alert(cocina ? 'Escribe el nombre del cliente.' : 'Escribe tu nombre.'); return; }
+          var l = comandas();
+          var folio = String((l.reduce(function (m, c) { return Math.max(m, c.folioN || 0); }, 0) || 0) + 1);
+          var s = subtotal();
+          var c = { id: Date.now().toString(36), folioN: Number(folio), folio: ('00' + folio).slice(-3), fecha: new Date().toISOString(), estado: 'nuevo', origen: cocina ? 'cocina' : 'cliente', nombre: form.nombre.trim(), tel: form.tel, modo: form.modo, dir: form.modo === 'domicilio' ? form.dir : '', hora: form.hora, pago: form.pago, notas: form.notas, items: items, envio: envio(), total: s + envio() };
+          l.push(c);
+          guardarCom(l);
+          ultimo = c;
+          carrito = {};
+          form.notas = '';
+          window.scrollTo(0, 0);
+          render();
+        }
+
+        function ticketTexto(c) {
+          var l = [M.nombre.toUpperCase(), 'Comanda #' + c.folio + '   ' + new Date(c.fecha).toLocaleString('es-MX'), '--------------------------------'];
+          c.items.forEach(function (i) { l.push(i.cant + ' x ' + i.nombre + '   ' + $(i.sub)); });
+          if (c.envio) l.push('Envío   ' + $(c.envio));
+          l.push('--------------------------------', 'TOTAL ' + $(c.total), 'Cliente: ' + c.nombre + (c.tel ? ' · ' + c.tel : ''), 'Entrega: ' + (c.modo === 'domicilio' ? 'domicilio ' + (c.dir || '') : 'recoge'));
+          if (c.hora) l.push('Hora: ' + c.hora);
+          l.push('Pago: ' + c.pago + '   Estado: ' + c.estado);
+          if (c.notas) l.push('Notas: ' + c.notas);
+          return l.join('\n');
+        }
+
+        function imprimir(id) {
+          var l = comandas();
+          var sel = id === 'todas' ? l : l.filter(function (c) { return c.id === id; });
+          document.getElementById('imprimir').innerHTML = sel.map(function (c) { return '<div class="t">' + h(ticketTexto(c)) + '</div>'; }).join('');
+          window.print();
+        }
+
+        function csv() {
+          var filas = [['folio', 'fecha', 'estado', 'cliente', 'telefono', 'productos', 'entrega', 'hora', 'pago', 'total', 'notas']];
+          comandas().forEach(function (c) { filas.push([c.folio, c.fecha, c.estado, c.nombre, c.tel || '', c.items.map(function (i) { return i.cant + 'x ' + i.nombre; }).join(' | '), c.modo, c.hora, c.pago, c.total, c.notas || '']); });
+          var txt = '﻿' + filas.map(function (f) { return f.map(function (v) { return '"' + String(v).replace(/"/g, '""') + '"'; }).join(','); }).join('\n');
+          var a = document.createElement('a');
+          a.href = URL.createObjectURL(new Blob([txt], { type: 'text/csv' }));
+          a.download = 'comandas.csv';
+          a.click();
+        }
+
+        document.addEventListener('click', function (ev) {
+          var t = ev.target.closest('button, a');
+          if (!t) return;
+          var d = t.dataset;
+          if (d.v || d.ir) { vista = d.v || d.ir; ultimo = null; render(); window.scrollTo(0, 0); return; }
+          if (d.q) { carrito[d.q] = Math.max(0, Math.min(99, (carrito[d.q] || 0) + Number(d.d))); render(); return; }
+          if (d.modo) { form.modo = d.modo; render(); return; }
+          if (d.enviar) return nuevaComanda();
+          if (d.otro) { ultimo = null; render(); return; }
+          if (d.copiar) { var tx = textoPedido(ultimo); (navigator.clipboard ? navigator.clipboard.writeText(tx) : Promise.reject()).then(function () { t.textContent = 'Copiado ✓'; }, function () { prompt('Copia tu pedido:', tx); }); return; }
+          if (d.avanzar) { var l = comandas(); l.forEach(function (c) { if (c.id === d.avanzar && SIG[c.estado]) c.estado = SIG[c.estado]; }); guardarCom(l); render(); return; }
+          if (d.cancelar) { if (!confirm('¿Cancelar esta comanda?')) return; var l2 = comandas(); l2.forEach(function (c) { if (c.id === d.cancelar) c.estado = 'cancelado'; }); guardarCom(l2); render(); return; }
+          if (d.imp) return imprimir(d.imp);
+          if (d.csv) return csv();
+          if (d.borrar) { if (confirm('¿Borrar todas las comandas de este dispositivo? No se puede deshacer.')) { guardarCom([]); render(); } return; }
+        });
+        document.addEventListener('input', function (ev) {
+          var f = ev.target.dataset.f;
+          if (f) form[f] = ev.target.value;
+        });
+        document.addEventListener('change', function (ev) {
+          var f = ev.target.dataset.f;
+          if (f) form[f] = ev.target.value;
+        });
+        render();
+      })();
+    </script>
+  </body>
+</html>
