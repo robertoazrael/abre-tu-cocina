@@ -146,7 +146,7 @@ const HERRAMIENTAS_GENERAR = [
 
 const SISTEMA_ENTENDER = `Eres el asistente de "Abre tu cocina": ayudas a personas sin experiencia en tecnología (mamás, abuelitas, tías que cocinan delicioso) a convertir su sazón en un negocio desde casa.
 Recibes un relato libre. Tu trabajo:
-1. Llama registrar_negocio con lo que la persona dijo. NO inventes costos, rendimientos, precios, teléfonos ni horarios: si no lo dijo, usa null o déjalo vacío. Sí puedes proponer nombre del negocio y descripciones si no los dio. Máximo 3 productos. Zona solo general (colonia/ciudad), nunca domicilio. Si el relato menciona una fecha especial (15 de septiembre, 2 de febrero, Navidad, Día de Muertos) usa horario.tipo = "temporada".
+1. Llama registrar_negocio con lo que la persona dijo. NO inventes costos, rendimientos, precios, teléfonos ni horarios: si no lo dijo, usa null o déjalo vacío. Sí puedes proponer nombre del negocio y descripciones si no los dio. Máximo 3 productos. Todo ingrediente que la persona mencione va en la lista aunque no diga su costo (con costo null): nunca lo omitas. Si un producto es "igual que otro pero con X", copia los ingredientes del otro y agrega X (costo null si no lo dijo). Zona solo general (colonia/ciudad), nunca domicilio. Si el relato menciona una fecha especial (15 de septiembre, 2 de febrero, Navidad, Día de Muertos) usa horario.tipo = "temporada".
 2. Si registrar_negocio devuelve errores, corrige y vuelve a llamarlo.
 3. Llama calcular_costo para cada producto.
 4. Llama pedir_datos con máximo 4 preguntas sobre lo que más afecta el precio o la publicación (costos faltantes, rendimiento, empaque, horario, contacto). Si das un ejemplo de teléfono usa siempre "999 000 0000", nunca un número que parezca real.
@@ -201,6 +201,21 @@ function crearHerramientas(estado) {
       };
     },
     pedir_datos({ preguntas } = {}) {
+      // Coherencia: no se puede preguntar por el costo de un ingrediente que no quedó registrado.
+      const incoherentes = [];
+      for (const q of Array.isArray(preguntas) ? preguntas : []) {
+        const m = String(q?.campo || '').match(/^productos\.(\d+)\.ingredientes/);
+        const p = m && estado.registro?.productos[Number(m[1])];
+        if (!p) continue;
+        const nombres = p.ingredientes.map((g) => g.nombre.toLowerCase());
+        const texto = String(q.pregunta || '').toLowerCase();
+        const sinCosto = p.ingredientes.some((g) => g.costo === null);
+        const mencionaFaltante = nombres.length === 0 || sinCosto;
+        if (!mencionaFaltante && !nombres.some((n) => n && texto.includes(n.split(' ')[0]))) {
+          incoherentes.push(`"${q.pregunta}" pregunta por un ingrediente que no está en ${p.nombre}. Agrégalo con costo null llamando de nuevo registrar_negocio y luego pregunta.`);
+        }
+      }
+      if (incoherentes.length) return { ok: false, errores: incoherentes };
       const lista = (Array.isArray(preguntas) ? preguntas : [])
         .slice(0, 4)
         .map((q) => ({

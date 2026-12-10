@@ -92,3 +92,18 @@ test('ruta Gemini: si un modelo falla (503/404) usa el de respaldo', async () =>
   assert.deepEqual(usados.slice(0, 2), ['malo', 'bueno']);
   assert.ok(r.intentos.some((x) => !x.ok && x.status === 503));
 });
+
+test('pedir_datos rechaza preguntar por un ingrediente que no se registró', async () => {
+  const f = fakeGemini([
+    [{ functionCall: { name: 'registrar_negocio', args: { negocio: { nombre: 'X' }, productos: [{ nombre: 'BBQ', ingredientes: [{ nombre: 'carne', costo: 100 }], rendimiento: 10, empaque: 5 }] } } }],
+    [{ functionCall: { name: 'pedir_datos', args: { preguntas: [{ campo: 'productos.0.ingredientes', pregunta: '¿Cuánto cuesta el tocino?' }] } } }],
+    [{ functionCall: { name: 'registrar_negocio', args: { negocio: { nombre: 'X' }, productos: [{ nombre: 'BBQ', ingredientes: [{ nombre: 'carne', costo: 100 }, { nombre: 'tocino', costo: null }], rendimiento: 10, empaque: 5 }] } } }],
+    [{ functionCall: { name: 'pedir_datos', args: { preguntas: [{ campo: 'productos.0.ingredientes', pregunta: '¿Cuánto cuesta el tocino?' }] } } }],
+    [{ text: 'listo' }],
+  ]);
+  const r = await ejecutarAgente({ accion: 'entender', relato: 'Vendo hamburguesas BBQ con tocino' }, { apiKey: 'k', modelo: 'm', fetchImpl: f });
+  const pd = r.acciones.filter((a) => a.herramienta === 'pedir_datos');
+  assert.equal(pd[0].ok, false);
+  assert.equal(pd[1].ok, true);
+  assert.equal(r.registro.productos[0].ingredientes.length, 2);
+});

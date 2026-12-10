@@ -63,7 +63,7 @@ Requisito: Node 20 o más reciente. No hay dependencias que instalar.
 ```bash
 cp .env.example .env      # pon tu GEMINI_API_KEY (opcional)
 npm run dev               # http://localhost:8788
-npm test                  # 21 pruebas: costos, privacidad del menú, bucle del agente
+npm test                  # 23 pruebas: costos, privacidad del menú, bucle del agente
 ```
 
 ### Variables de entorno (solo servidor)
