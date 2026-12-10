@@ -82,13 +82,19 @@ function slugArchivo(s) {
 
 // ---------------- Servidor ----------------
 async function estadoServidor() {
+  const q = new URLSearchParams(location.search);
+  if (q.get('codigo')) {
+    codigoDemo = q.get('codigo').slice(0, 64);
+    sessionStorage.setItem('atc-codigo', codigoDemo);
+    history.replaceState(null, '', location.pathname + location.hash);
+  }
   try {
     const r = await fetch('/api/agente');
     servidor = await r.json();
   } catch {
     servidor = { gemini: false };
   }
-  if (!servidor.gemini) E.usarIA = false;
+  if (!servidor.gemini || (servidor.requiereCodigo && !codigoDemo)) E.usarIA = false;
   pintarPastilla();
 }
 

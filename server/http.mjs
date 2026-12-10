@@ -53,10 +53,10 @@ export async function manejar(req, { ip = 'local' } = {}) {
 
   if (!pideEjemplo) {
     if (process.env.CODIGO_DEMO && req.headers.get('x-codigo-demo') !== process.env.CODIGO_DEMO) {
-      return json(401, { error: 'Código de demo incorrecto. Puedes usar el modo de ejemplo.', codigo: 'CODIGO' });
+      return json(401, { error: 'Código de demo incorrecto.', codigo: 'CODIGO', puedeEjemplo: true });
     }
-    if (!limitar(ip)) return json(429, { error: 'Demasiadas solicitudes. Espera unos minutos o usa el modo de ejemplo.' });
-    if (usadasGemini >= TOPE_INSTANCIA) return json(429, { error: 'Se alcanzó el tope de la demo. Usa el modo de ejemplo.' });
+    if (!limitar(ip)) return json(429, { error: 'Demasiadas solicitudes con IA. Espera unos minutos.', puedeEjemplo: true });
+    if (usadasGemini >= TOPE_INSTANCIA) return json(429, { error: 'Se alcanzó el tope de la demo con IA.', puedeEjemplo: true });
     usadasGemini++;
   }
 
