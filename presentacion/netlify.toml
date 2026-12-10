@@ -1,0 +1,4 @@
+# Sitio de presentación (independiente de la app). Se despliega con:
+#   npm run deploy:presentacion
+[build]
+  publish = "."

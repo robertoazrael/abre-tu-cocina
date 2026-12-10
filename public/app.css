@@ -171,3 +171,11 @@ details.tarjeta summary .ico { font-size: 24px; }
 .toast { position: fixed; left: 50%; bottom: 96px; transform: translateX(-50%); background: var(--tinta); color: #fff; padding: 10px 16px; border-radius: 12px; font-weight: 650; font-size: 14px; z-index: 50; box-shadow: var(--sombra); }
 .error-caja { background: #fdecea; color: #8a1c10; border-radius: 12px; padding: 12px 14px; margin: 10px 0; font-size: 14px; }
 .modo { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--tinta2); margin: 10px 0 0; }
+
+.recursos { list-style: none; padding: 0; margin: 10px 0 0; display: grid; gap: 8px; }
+.recursos li { font-size: 14px; line-height: 1.35; }
+.recursos a { font-weight: 650; }
+.tipo { font-size: 11px; font-weight: 800; padding: 2px 6px; border-radius: 6px; background: var(--suave); color: var(--tinta2); white-space: nowrap; }
+.tipo-oficial { background: #e6efff; color: #24489a; }
+.tipo-video { background: #fde8e8; color: #a3301e; }
+.tipo-academico { background: var(--ok-bg); color: var(--nopal); }

@@ -1,4 +1,16 @@
 <!doctype html>
+<!--
+  menu.html · Menú público + formulario de pedido + panel de comandas.
+  Es un archivo AUTOCONTENIDO a propósito: no importa nada, no llama a servidores.
+  - Desde el enlace compartido, el menú viaja codificado en el #hash (#m=...).
+  - En el "kit descargable", app.js reemplaza el comentario DATOS de abajo por
+    window.__MENU__ y window.__KIT__ = true, y el archivo funciona sin internet.
+  - Vistas: menú (cliente), pedido (cliente arma su pedido) y cocina (panel de
+    comandas, solo con #...&v=cocina o en el kit). Las comandas se guardan en
+    localStorage del dispositivo; no hay base de datos.
+  Está escrito en JavaScript clásico (var, function) para que funcione en
+  celulares viejos sin transpilar.
+-->
 <html lang="es-MX">
   <head>
     <meta charset="utf-8" />

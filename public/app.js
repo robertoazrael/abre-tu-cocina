@@ -1,9 +1,30 @@
+// ============================================================================
+// app.js · Interfaz móvil de "Abre tu cocina" (sin frameworks, sin build)
+// ----------------------------------------------------------------------------
+// Flujo de pantallas (E.fase):
+//   inicio → trabajando → entrevista (4 pasos) → trabajando → resultados (pestañas)
+//
+// Ideas clave para quien estudia este archivo:
+// 1. Todo el estado vive en un objeto `E` que se guarda en localStorage. Si se
+//    recarga la página, la persona continúa donde iba.
+// 2. Los campos del formulario llevan `data-p="ruta.del.dato"` y `data-t` (tipo).
+//    Un solo listener de "input" escribe en E.registro con setPath(), así que
+//    agregar un campo nuevo es agregar el HTML con su data-p.
+// 3. Los botones llevan `data-a="accion"` y un solo listener de "click" los
+//    resuelve en un switch. Buscar `case 'nombre-accion'` lleva a su lógica.
+// 4. Las cuentas NO se hacen aquí: se llama a lib/costos.js. El menú y el cartel
+//    se derivan siempre de E.registro con lib/esquema.js (una sola fuente de verdad).
+// 5. El agente vive en el servidor (/api/agente). Este archivo solo le manda el
+//    relato o el registro aprobado y muestra lo que el agente hizo.
+// ============================================================================
+
 import { analizarProducto, mxn, LIMITES, esNumero } from './lib/costos.js';
 import {
   productoVacio, menuPublico, specCartel, textoCompartir, codificar, DIAS, PAGOS, NOMBRE_CANAL, MAX_PRODUCTOS, MAX_INGREDIENTES,
 } from './lib/esquema.js';
 import { EJEMPLOS } from './lib/ejemplos.js';
 import { dibujarCartel } from './lib/cartel.js';
+import { RECURSOS, listaRecursos } from './lib/recursos.js';
 
 // ---------------- Estado ----------------
 const CLAVE = 'abre-tu-cocina:v1';
@@ -592,7 +613,11 @@ function tabFicha() {
   return `<div class="burbuja"><span class="quien">🔒 Solo para ti</span>Esta ficha no se publica. Si cambias costos, margen o precio, el menú y el cartel se actualizan con el mismo dato.</div>
     ${controlMeta(E.registro)}
     ${E.registro.productos.map((p, i) => tarjetaPrecio(p, i, true)).join('')}
-    <div class="tarjeta peq"><b>Cómo leer esto:</b> el <b>margen sobre venta</b> es la parte del precio que queda arriba de lo que capturaste; el <b>recargo sobre costo</b> es cuánto le sumaste al costo. Ninguno es ganancia neta: falta tu tiempo, renta, comisiones e impuestos. <button class="btn-txt" data-a="editar-productos">Editar ingredientes y costos →</button></div>`;
+    <div class="tarjeta peq"><b>Cómo leer esto:</b> el <b>margen sobre venta</b> es la parte del precio que queda arriba de lo que capturaste; el <b>recargo sobre costo</b> es cuánto le sumaste al costo. Ninguno es ganancia neta: falta tu tiempo, renta, comisiones e impuestos. <button class="btn-txt" data-a="editar-productos">Editar ingredientes y costos →</button></div>
+    <details class="tarjeta"><summary><span class="ico">📚</span> ¿De dónde salen estas fórmulas?</summary>
+      <p class="peq" style="margin-top:10px">Es el mismo método que se enseña en cocina profesional: se costea la receta completa, se divide entre las porciones y el precio se fija con un <b>porcentaje de costo de alimentos</b> (precio = costo ÷ porcentaje de costo). Con 40% de margen, tus ingredientes son el 60% del precio. Un restaurante suele buscar un porcentaje de costo más bajo porque paga renta y empleados. Tú decides tu meta.</p>
+      ${listaRecursos(RECURSOS.costos)}
+    </details>`;
 }
 
 function tabSim() {
@@ -662,6 +687,7 @@ function tabPedidos(menu) {
     <div class="copiable">${campos.map(h).join('\n')}</div>
     <div class="botones"><button class="btn sec chico" data-a="copiar" data-txt="${h(campos.join('\n'))}">Copiar preguntas</button></div>
     <ol class="pasos-guia" start="3"><li style="counter-reset:p 2">En «Respuestas», activa el aviso por correo para cada pedido nuevo.</li><li>Toca «Enviar» → ícono de enlace y pega ese enlace en tu menú y en tus estados.</li></ol>
+    ${listaRecursos(RECURSOS.pedidos)}
   </details>`;
 }
 
@@ -692,6 +718,7 @@ function tabPublicar(menu) {
       <li>En <b>Respuestas rápidas</b> guarda tus preguntas frecuentes:<div class="copiable" style="margin-top:6px">${h(faq || 'Genera tus entregables para obtenerlas.')}</div><button class="btn-txt" data-a="copiar" data-txt="${h(faq)}">Copiar</button></li>
       <li>Sube tu <b>cartel a tu Estado</b> el día anterior y el mismo día por la mañana.</li>
     </ol>
+    ${listaRecursos(RECURSOS.whatsapp)}
   </details>
   <details class="tarjeta">
     <summary><span class="ico">📸</span> Instagram</summary>
@@ -711,6 +738,16 @@ function tabPublicar(menu) {
     </ol>
   </details>
   <details class="tarjeta">
+    <summary><span class="ico">💸</span> ¿Y si pago publicidad?</summary>
+    <ol class="pasos-guia" style="margin-top:12px">
+      <li><b>Primero lo gratis:</b> tus estados de WhatsApp, tu perfil y los grupos de tu colonia. Si nadie repite con eso, un anuncio no lo arregla.</li>
+      <li><b>Empieza chico:</b> un anuncio de pocos días, con presupuesto diario bajo y solo para personas a pocos kilómetros de tu cocina. Usa tu cartel como imagen.</li>
+      <li><b>Haz cuentas:</b> si gastas $100 en anuncios, ¿cuántos pedidos extra necesitas para recuperarlos? Usa el simulador: con tu diferencia por pieza sabes cuántas piezas pagan el anuncio.</li>
+      <li><b>Pide recomendaciones:</b> a cada cliente contento pídele que comparta tu menú o te deje una recomendación en tu página. Es la publicidad que más confianza da.</li>
+    </ol>
+    ${listaRecursos(RECURSOS.publicidad)}
+  </details>
+  <details class="tarjeta">
     <summary><span class="ico">🧼</span> Antes de vender</summary>
     <ul style="padding-left:18px;margin-top:12px">
       <li><b>Higiene:</b> la norma mexicana de prácticas de higiene para alimentos es la <b>NOM-251-SSA1-2009</b>. Lo básico: cabello recogido, manos limpias, superficies desinfectadas, frío para lo que se echa a perder.</li>
@@ -718,6 +755,7 @@ function tabPublicar(menu) {
       <li><b>Impuestos:</b> cuando tus ventas sean constantes, puedes darte de alta en el SAT; el Régimen Simplificado de Confianza (RESICO) es una opción para personas con ingresos bajos. Consulta a un contador.</li>
       <li><b>Empieza chico:</b> vende primero a conocidos, anota cuánto vendiste y ajusta tu precio con la pestaña de costos.</li>
     </ul>
+    ${listaRecursos(RECURSOS.formal)}
     <p class="peq">Información general, no asesoría legal ni fiscal.</p>
   </details>
   <details class="tarjeta">
