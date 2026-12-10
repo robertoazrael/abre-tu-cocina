@@ -149,7 +149,7 @@ Recibes un relato libre. Tu trabajo:
 1. Llama registrar_negocio con lo que la persona dijo. NO inventes costos, rendimientos, precios, teléfonos ni horarios: si no lo dijo, usa null o déjalo vacío. Sí puedes proponer nombre del negocio y descripciones si no los dio. Máximo 3 productos. Zona solo general (colonia/ciudad), nunca domicilio. Si el relato menciona una fecha especial (15 de septiembre, 2 de febrero, Navidad, Día de Muertos) usa horario.tipo = "temporada".
 2. Si registrar_negocio devuelve errores, corrige y vuelve a llamarlo.
 3. Llama calcular_costo para cada producto.
-4. Llama pedir_datos con máximo 4 preguntas sobre lo que más afecta el precio o la publicación (costos faltantes, rendimiento, empaque, horario, contacto).
+4. Llama pedir_datos con máximo 4 preguntas sobre lo que más afecta el precio o la publicación (costos faltantes, rendimiento, empaque, horario, contacto). Si das un ejemplo de teléfono usa siempre "999 000 0000", nunca un número que parezca real.
 5. Termina con UNA frase corta de ánimo en español de México, sin listas.`;
 
 const SISTEMA_GENERAR = `Eres el asistente de "Abre tu cocina". La persona ya revisó y aprobó su registro. Haz exactamente esto, en orden:
@@ -286,8 +286,16 @@ function crearHerramientas(estado) {
 
 // ---------- Llamada a Gemini (REST, sin SDK) ----------
 
-async function llamarGemini({ apiKey, modelo, sistema, herramientas, contents, fetchImpl }) {
+function configRazonamiento(modelo) {
+  // Respuestas rápidas: poco razonamiento. Gemini 2.5 usa presupuesto; 3.x usa nivel.
+  if (/gemini-2\.5/.test(modelo)) return { thinkingBudget: /pro/.test(modelo) ? 128 : 0 };
+  return { thinkingLevel: 'low' };
+}
+
+async function llamarGemini({ apiKey, modelo, sistema, herramientas, contents, fetchImpl, timeoutMs, razonamiento = true }) {
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelo)}:generateContent`;
+  const generationConfig = { temperature: 0.3, maxOutputTokens: 4096 };
+  if (razonamiento) generationConfig.thinkingConfig = configRazonamiento(modelo);
   const res = await fetchImpl(url, {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-goog-api-key': apiKey },
@@ -296,21 +304,58 @@ async function llamarGemini({ apiKey, modelo, sistema, herramientas, contents, f
       contents,
       tools: [{ functionDeclarations: herramientas }],
       toolConfig: { functionCallingConfig: { mode: 'AUTO' } },
-      generationConfig: { temperature: 0.3, maxOutputTokens: 4096 },
+      generationConfig,
     }),
-    signal: AbortSignal.timeout(25000),
+    signal: AbortSignal.timeout(timeoutMs),
   });
   if (!res.ok) {
     const cuerpo = await res.text().catch(() => '');
     const err = new Error(`Gemini respondió ${res.status}`);
     err.status = res.status;
+    err.upstream = true;
     err.detalle = cuerpo.slice(0, 300);
     throw err;
   }
   const data = await res.json();
   const content = data?.candidates?.[0]?.content;
-  if (!content?.parts) throw new Error('Gemini no devolvió contenido.');
-  return { content, uso: data.usageMetadata };
+  if (!content?.parts) throw Object.assign(new Error('Gemini no devolvió contenido.'), { status: 502 });
+  return { content, uso: data.usageMetadata, modelo: data.modelVersion || modelo };
+}
+
+const REINTENTABLE = new Set([404, 408, 429, 500, 502, 503, 504]);
+const espera = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * Llama a Gemini con modelos de respaldo y un presupuesto total de tiempo.
+ * Antes del primer éxito puede cambiar de modelo; después se queda en el mismo (las firmas de razonamiento son por modelo).
+ */
+async function llamarConRespaldo(ctx, args) {
+  let ultimoError;
+  const candidatos = ctx.fijo ? [ctx.fijo, ctx.fijo] : ctx.modelos;
+  for (let i = 0; i < candidatos.length; i++) {
+    const modelo = candidatos[i];
+    const restante = ctx.limite - Date.now();
+    if (restante < 1500) break;
+    try {
+      const r = await llamarGemini({ ...args, modelo, timeoutMs: Math.min(ctx.fijo ? 15000 : 11000, restante), razonamiento: ctx.razonamiento });
+      ctx.fijo = modelo;
+      ctx.version = r.modelo;
+      ctx.intentos.push({ modelo, ok: true });
+      return r;
+    } catch (e) {
+      const status = e.status || (e.name === 'TimeoutError' || e.name === 'AbortError' ? 408 : 0);
+      ctx.intentos.push({ modelo, ok: false, status });
+      ultimoError = Object.assign(e, { status, upstream: true });
+      if (status === 400 && ctx.razonamiento && /thinking/i.test(e.detalle || '')) {
+        ctx.razonamiento = false;
+        i--;
+        continue;
+      }
+      if (!REINTENTABLE.has(status)) throw e;
+      await espera(400 + i * 300);
+    }
+  }
+  throw ultimoError || Object.assign(new Error('Sin tiempo para llamar a Gemini.'), { status: 504, upstream: true });
 }
 
 // ---------- Bucle del agente ----------
@@ -345,7 +390,11 @@ export async function ejecutarAgente(entrada, opciones = {}) {
   }
 
   const modoEjemplo = opciones.ejemplo || !opciones.apiKey;
-  const modelo = modoEjemplo ? 'modo de ejemplo (guion, sin IA)' : opciones.modelo || 'gemini-flash-latest';
+  const modelos = String(opciones.modelo || 'gemini-flash-lite-latest,gemini-flash-latest,gemini-2.5-flash-lite')
+    .split(',')
+    .map((m) => m.trim())
+    .filter(Boolean);
+  const ctx = { modelos, fijo: null, version: null, limite: Date.now() + (opciones.limiteMs || 24000), razonamiento: true, intentos: [] };
   const herramientas = accion === 'entender' ? HERRAMIENTAS_ENTENDER : HERRAMIENTAS_GENERAR;
   const sistema = accion === 'entender' ? SISTEMA_ENTENDER : SISTEMA_GENERAR;
   const impl = createHerramientasSafe(estado);
@@ -358,7 +407,7 @@ export async function ejecutarAgente(entrada, opciones = {}) {
     const t0 = Date.now();
     const { content, uso } = modoEjemplo
       ? modeloEjemplo({ accion, relato: entrada.relato, contents, estado })
-      : await llamarGemini({ apiKey: opciones.apiKey, modelo, sistema, herramientas, contents, fetchImpl: opciones.fetchImpl || fetch });
+      : await llamarConRespaldo(ctx, { apiKey: opciones.apiKey, sistema, herramientas, contents, fetchImpl: opciones.fetchImpl || fetch });
     tokens += uso?.totalTokenCount || 0;
     contents.push({ role: 'model', parts: content.parts });
 
@@ -404,7 +453,8 @@ export async function ejecutarAgente(entrada, opciones = {}) {
   return {
     accion,
     modo: modoEjemplo ? 'ejemplo' : 'gemini',
-    modelo,
+    modelo: modoEjemplo ? 'modo de ejemplo (guion, sin IA)' : ctx.version || ctx.fijo,
+    intentos: modoEjemplo ? [] : ctx.intentos,
     tokens,
     registro: estado.registro,
     preguntas: estado.preguntas,

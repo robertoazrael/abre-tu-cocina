@@ -106,7 +106,7 @@ async function llamarAgente(cuerpo) {
   if (codigoDemo) headers['x-codigo-demo'] = codigoDemo;
   const r = await fetch('/api/agente', { method: 'POST', headers, body: JSON.stringify({ ...cuerpo, ejemplo }) });
   const datos = await r.json().catch(() => ({ error: 'Respuesta inválida del servidor.' }));
-  if (!r.ok) throw Object.assign(new Error(datos.error || 'Error'), { codigo: datos.codigo });
+  if (!r.ok) throw Object.assign(new Error(datos.error || 'Error'), { codigo: datos.codigo, puedeEjemplo: datos.puedeEjemplo && !ejemplo });
   return datos;
 }
 
@@ -233,7 +233,7 @@ async function entender() {
     E.registro = r.registro;
     E.preguntas = r.preguntas || [];
     E.mensaje = r.mensaje || '';
-    E.acciones = { entender: { modo: r.modo, modelo: r.modelo, tokens: r.tokens, lista: r.acciones }, generar: null };
+    E.acciones = { entender: { modo: r.modo, modelo: r.modelo, tokens: r.tokens, lista: r.acciones, intentos: r.intentos }, generar: null };
     E.paso = 0;
     E.fase = 'entrevista';
     E.sim = { cant: {}, jornadas: null };
@@ -241,7 +241,9 @@ async function entender() {
   } catch (e) {
     E.fase = 'inicio';
     render();
-    document.getElementById('err').innerHTML = `<div class="error-caja">${h(e.message)}</div>`;
+    document.getElementById('err').innerHTML = `<div class="error-caja">${h(e.message)}${
+      e.puedeEjemplo ? `<br><button class="btn sec chico" style="margin-top:8px" data-a="usar-ejemplo">Seguir en modo de ejemplo</button>` : ''
+    }</div>`;
     return;
   } finally {
     clearInterval(temporizador);
@@ -258,13 +260,18 @@ async function generar() {
   try {
     const r = await llamarAgente({ accion: 'generar', registro: E.registro });
     E.registro = r.registro;
-    E.acciones.generar = { modo: r.modo, modelo: r.modelo, tokens: r.tokens, lista: r.acciones, mensaje: r.mensaje };
+    E.acciones.generar = { modo: r.modo, modelo: r.modelo, tokens: r.tokens, lista: r.acciones, intentos: r.intentos, mensaje: r.mensaje };
     E.fase = 'resultados';
     E.pestana = 'menu';
     guardar();
   } catch (e) {
     E.fase = 'entrevista';
     render();
+    if (e.puedeEjemplo && confirm(`${e.message}\n\n¿Generar en modo de ejemplo? (las herramientas y cálculos son los mismos; solo el texto lo escribe un guion)`)) {
+      E.usarIA = false;
+      pintarPastilla();
+      return generar();
+    }
     toast(e.message);
     return;
   } finally {
@@ -719,7 +726,9 @@ function tabAgente() {
     !d
       ? ''
       : `<div class="tarjeta"><h3>${titulo}</h3>
-        <p class="peq">Motor: <b>${d.modo === 'gemini' ? 'Gemini · ' + h(d.modelo) : 'Modo de ejemplo (guion fijo en lugar del modelo)'}</b>${d.tokens ? ` · ${d.tokens} tokens` : ''} · ${d.lista.length} llamadas a herramientas</p>
+        <p class="peq">Motor: <b>${d.modo === 'gemini' ? 'Gemini · ' + h(d.modelo) : 'Modo de ejemplo (guion fijo en lugar del modelo)'}</b>${d.tokens ? ` · ${d.tokens} tokens` : ''} · ${d.lista.length} llamadas a herramientas${
+          d.intentos?.some((x) => !x.ok) ? `<br>Respaldo: ${d.intentos.map((x) => `${h(x.modelo)} ${x.ok ? '✓' : x.status}`).join(' → ')}` : ''
+        }</p>
         <ul class="log">${d.lista
           .map(
             (a) => `<li class="${a.ok ? '' : 'error'}"><span class="h">${a.ok ? '✓' : '⚠'} ${h(a.herramienta)}</span> <span class="peq">vuelta ${h(a.vuelta)}${a.forzada ? ' · ejecutada por el código como respaldo' : ''}</span>
@@ -784,6 +793,11 @@ document.addEventListener('click', async (ev) => {
       return guardar();
     }
     case 'entender':
+      return entender();
+    case 'usar-ejemplo':
+      E.usarIA = false;
+      guardar();
+      pintarPastilla();
       return entender();
     case 'continuar':
       E.fase = E.acciones.generar ? 'resultados' : 'entrevista';

@@ -76,3 +76,19 @@ test('ruta Gemini: error HTTP se propaga sin filtrar la llave', async () => {
   const f = async () => new Response('cuota', { status: 429 });
   await assert.rejects(ejecutarAgente({ accion: 'entender', relato: 'Vendo tamales los domingos' }, { apiKey: 'secreta', fetchImpl: f }), (e) => e.status === 429 && !e.message.includes('secreta'));
 });
+
+test('ruta Gemini: si un modelo falla (503/404) usa el de respaldo', async () => {
+  const usados = [];
+  const f = async (url) => {
+    const m = decodeURIComponent(url.split('/models/')[1].split(':')[0]);
+    usados.push(m);
+    if (m === 'malo') return new Response('', { status: 503 });
+    return new Response(JSON.stringify({ candidates: [{ content: { role: 'model', parts: [{ functionCall: { name: 'registrar_negocio', args: { negocio: { nombre: 'X' }, productos: [{ nombre: 'Tamal' }] } } }] } }] }), { status: 200 });
+  };
+  let n = 0;
+  const f2 = async (url, init) => (n++ > 2 ? new Response(JSON.stringify({ candidates: [{ content: { role: 'model', parts: [{ text: 'ok' }] } }] }), { status: 200 }) : f(url, init));
+  const r = await ejecutarAgente({ accion: 'entender', relato: 'Vendo tamales los domingos' }, { apiKey: 'k', modelo: 'malo,bueno', fetchImpl: f2 });
+  assert.equal(r.modo, 'gemini');
+  assert.deepEqual(usados.slice(0, 2), ['malo', 'bueno']);
+  assert.ok(r.intentos.some((x) => !x.ok && x.status === 503));
+});

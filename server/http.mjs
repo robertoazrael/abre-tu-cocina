@@ -31,7 +31,7 @@ export async function manejar(req, { ip = 'local' } = {}) {
     return json(200, {
       ok: true,
       gemini: Boolean(process.env.GEMINI_API_KEY) && process.env.MODO_EJEMPLO !== '1',
-      modelo: process.env.GEMINI_MODEL || 'gemini-flash-latest',
+      modelo: (process.env.GEMINI_MODEL || 'gemini-flash-lite-latest').split(',')[0],
       requiereCodigo: Boolean(process.env.CODIGO_DEMO),
     });
   }
@@ -63,20 +63,21 @@ export async function manejar(req, { ip = 'local' } = {}) {
   try {
     const r = await ejecutarAgente(entrada, {
       apiKey: process.env.GEMINI_API_KEY,
-      modelo: process.env.GEMINI_MODEL || 'gemini-flash-latest',
+      modelo: process.env.GEMINI_MODEL,
       ejemplo: pideEjemplo,
+      limiteMs: Number(process.env.LIMITE_MS || 24000),
     });
     return json(200, r);
   } catch (e) {
-    const status = e.status && e.status < 500 ? e.status : 502;
+    const status = e.upstream ? 502 : e.status && e.status < 500 ? e.status : 502;
     // Nunca se registran llaves ni el cuerpo completo.
-    console.error('[agente]', e.message, e.status || '');
+    console.error('[agente]', e.message, e.status || '', e.upstream ? 'gemini' : '');
     const mensaje =
-      e.status === 429
-        ? 'La IA está saturada o sin cuota. Prueba el modo de ejemplo.'
+      e.upstream && e.status === 429
+        ? 'La IA está saturada o sin cuota ahora mismo.'
         : status === 502
-          ? 'La IA no respondió bien. Intenta de nuevo o usa el modo de ejemplo.'
+          ? 'La IA de Google no respondió a tiempo.'
           : e.message;
-    return json(status, { error: mensaje });
+    return json(status, { error: mensaje, puedeEjemplo: true });
   }
 }

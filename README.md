@@ -71,7 +71,7 @@ npm test                  # 21 pruebas: costos, privacidad del menú, bucle del 
 | Variable | Uso |
 | --- | --- |
 | `GEMINI_API_KEY` | Llave de Gemini. Sin ella, la app corre en modo de ejemplo. |
-| `GEMINI_MODEL` | Opcional. Por defecto `gemini-flash-latest`. |
+| `GEMINI_MODEL` | Opcional; lista separada por comas con respaldo. Por defecto `gemini-flash-lite-latest,gemini-flash-latest,gemini-2.5-flash-lite`. |
 | `CODIGO_DEMO` | Opcional. Si se define, exige el encabezado `x-codigo-demo` para usar Gemini (el modo de ejemplo queda abierto). |
 | `MODO_EJEMPLO` | `1` fuerza el modo de ejemplo. |
 | `LIMITE_POR_IP`, `LIMITE_TOTAL` | Llamadas por IP cada 10 minutos (12) y tope por instancia (300). |
@@ -89,7 +89,7 @@ netlify deploy --prod
 
 ## Límites y seguridad
 
-- El relato admite hasta 1,200 caracteres y el registro hasta 20 KB. Se aceptan máximo 3 productos y 12 ingredientes por producto. El agente da máximo 6 vueltas y cada llamada al modelo tiene un tiempo límite de 25 s.
+- El relato admite hasta 1,200 caracteres y el registro hasta 20 KB. Se aceptan máximo 3 productos y 12 ingredientes por producto. El agente da máximo 6 vueltas y cada corrida tiene un presupuesto de 24 s (`LIMITE_MS`) con modelos de respaldo si uno falla o se satura.
 - Hay un límite de solicitudes por IP y un tope por instancia. En serverless son límites de mejor esfuerzo; para una demo pública usa `CODIGO_DEMO`.
 - El **menú público** solo lleva campos públicos dentro del `#hash` del enlace. No guarda nada en un servidor, así que abre en incógnito.
 - Las **comandas** se guardan en el `localStorage` del dispositivo. Es un panel local pensado para empezar, no un sistema de pedidos en línea.
