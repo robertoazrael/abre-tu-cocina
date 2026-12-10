@@ -21,13 +21,19 @@ También recibe un simulador de ventas, un modo por temporada (15 de septiembre,
 
 Las cuentas las hace el código, no la IA. Los tres entregables salen del mismo registro, así que los precios siempre coinciden. La pestaña «✦ Agente» muestra cada llamada a herramienta con su entrada y su salida.
 
+## Enlaces
+
+- Repo: https://github.com/robertoazrael/abre-tu-cocina
+- Sitio: https://abre-tu-cocina.netlify.app (sin código usa el **modo de ejemplo**)
+- Enlace con IA real para el jurado: `https://abre-tu-cocina.netlify.app/?codigo=<CODIGO_DEMO>` (el código está en las variables de Netlify; no lo subas al repo)
+
 ## Checklist de entrega
 
-- [ ] Repo **público** en GitHub, solo con código del evento, datos ficticios y sin `.env` (revisar con `git ls-files`).
-- [ ] Sitio en Netlify con `GEMINI_API_KEY` y `CODIGO_DEMO` configurados, o en modo de ejemplo.
+- [x] Repo **público** en GitHub, solo con código del evento, datos ficticios y sin `.env`.
+- [x] Sitio en Netlify con `GEMINI_API_KEY` (secreta) y `CODIGO_DEMO`.
 - [ ] Probar en incógnito: el sitio carga, el enlace del menú abre y el pedido se arma.
 - [ ] Probar el caso de costo faltante: la BBQ con tocino sale **PARCIAL** y su margen como «no confirmado».
-- [ ] Hacer al menos una corrida real con Gemini y revisar la pestaña ✦ Agente (debe decir «Gemini · modelo»).
+- [x] Corrida real con Gemini en producción (`gemini-3.5-flash-lite`, unos 4 s por fase).
 - [ ] Video de 2:00 o menos subido como *No listado* en YouTube (o Loom o Drive público); confirmar que abre en incógnito.
 - [ ] En «Mi equipo» (deskathon.deska.dev/en-vivo): repo, video, descripción y enlace al sitio.
 - [ ] Guardar antes de la **meta interna: sábado 12 de diciembre, 11:30 a. m.** (hora de Playa). El cierre oficial es a la 1:00 p. m. de Playa.
