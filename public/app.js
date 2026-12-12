@@ -32,6 +32,7 @@ import { dibujarCartel } from './lib/cartel.js';
 import { RECURSOS, listaRecursos } from './lib/recursos.js';
 import { dibujarImagenMenu } from './lib/imagen-menu.js';
 import { dibujarTarjetaQR } from './lib/tarjeta-qr.js';
+import { crearZip } from './lib/zip.js';
 
 // ---------------- Estado ----------------
 const CLAVE = 'abre-tu-cocina:v1';
@@ -908,8 +909,8 @@ function tabPedidos(menu) {
     </div>
   </div>
   <div class="tarjeta">
-    <h3>📦 Tu kit en un solo archivo</h3>
-    <p class="peq">Descarga <b>${h(slugArchivo(menu.nombre))}.html</b>: tu menú, formulario de pedidos y panel de comandas en un archivo. Ábrelo en tu celular o compu, aunque no tengas internet. Las comandas se guardan en ese dispositivo y puedes imprimirlas o guardarlas en PDF.</p>
+    <h3>📦 Tu kit completo</h3>
+    <p class="peq">Descarga <b>kit-${h(slugArchivo(menu.nombre))}.zip</b> con todo junto: la imagen del menú, el cartel, la tarjeta con QR y tu menú con formulario de pedidos y panel de comandas (archivo .html). El .html se abre en tu celular o compu, aunque no tengas internet. Las comandas se guardan en ese dispositivo y puedes imprimirlas o guardarlas en PDF.</p>
     <button class="btn sec ancho" data-a="bajar-kit">⬇ Descargar mi kit</button>
   </div>
   <details class="tarjeta">
@@ -1236,12 +1237,31 @@ document.addEventListener('click', async (ev) => {
   if (a === 'agregar-producto') enfocar(`[data-p="productos.${r.productos.length - 1}.nombre"]`);
 });
 
+// Kit: un .zip con el menú autocontenido (.html) y las imágenes listas para compartir.
 async function bajarKit() {
   const menu = menuActual();
+  const nombre = slugArchivo(menu.nombre);
+  toast('Armando tu kit…');
+  if (!enlaceMenu(menu).includes('/m/')) await publicarMenu({ silencioso: true });
   const plantilla = await (await fetch('/menu.html')).text();
   const datos = `<script>window.__MENU__=${JSON.stringify(menu).replace(/</g, '\\u003c')};window.__KIT__=true;</script>`;
   const html = plantilla.replace('<!--DATOS-->', datos);
-  descargar(`${slugArchivo(menu.nombre)}.html`, new Blob([html], { type: 'text/html' }));
+  const png = (c) => new Promise((ok) => c.toBlob(async (b) => ok(new Uint8Array(await b.arrayBuffer())), 'image/png'));
+  const enc = new TextEncoder();
+  const lista = [
+    { nombre: `${nombre}/menu-y-pedidos-${nombre}.html`, datos: enc.encode(html) },
+    { nombre: `${nombre}/imagen-menu-${nombre}.png`, datos: await png(imagenMenu()) },
+  ];
+  const cartel = document.createElement('canvas');
+  dibujarCartel(cartel, specCartel(menu, E.registro.cartel));
+  lista.push({ nombre: `${nombre}/cartel-${nombre}.png`, datos: await png(cartel) });
+  const enlace = enlaceMenu(menu);
+  if (enlace.includes('/m/')) {
+    const t = dibujarTarjetaQR(document.createElement('canvas'), menu, enlace);
+    if (t) lista.push({ nombre: `${nombre}/tarjeta-qr-${nombre}.png`, datos: await png(t) });
+    lista.push({ nombre: `${nombre}/enlace.txt`, datos: enc.encode(`Tu menú: ${enlace}\r\n`) });
+  }
+  descargar(`kit-${nombre}.zip`, new Blob([crearZip(lista)], { type: 'application/zip' }));
   toast('Kit descargado ✓');
 }
 
