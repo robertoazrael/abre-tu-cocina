@@ -31,7 +31,7 @@ import { EJEMPLOS } from './lib/ejemplos.js';
 import { dibujarCartel } from './lib/cartel.js';
 import { RECURSOS, listaRecursos } from './lib/recursos.js';
 import { dibujarImagenMenu } from './lib/imagen-menu.js';
-import { canvasQR } from './lib/qr.js';
+import { dibujarTarjetaQR } from './lib/tarjeta-qr.js';
 
 // ---------------- Estado ----------------
 const CLAVE = 'abre-tu-cocina:v1';
@@ -53,6 +53,15 @@ let sesion = (() => {
   } catch {
     return null;
   }
+})();
+// Llave anónima de este celular: identifica al dueño de sus enlaces cortos aunque no se registre.
+const LLAVE_DISPOSITIVO = (() => {
+  let k = localStorage.getItem('abre-tu-cocina:dispositivo');
+  if (!k) {
+    k = crypto.randomUUID ? crypto.randomUUID() : Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
+    localStorage.setItem('abre-tu-cocina:dispositivo', k);
+  }
+  return k;
 })();
 function guardarSesion(s) {
   sesion = s;
@@ -161,17 +170,23 @@ async function llamarAgente(cuerpo, { forzarEjemplo = false } = {}) {
   return datos;
 }
 
-/** Guarda el menú en el servidor para tener enlace corto (/m/nombre). Solo con registro. */
+/** Guarda el menú en el servidor para tener enlace corto (/m/nombre). Siempre, con o sin registro. */
+let publicando = null;
 async function publicarMenu({ silencioso = false } = {}) {
-  if (!sesion?.token) return null;
+  if (publicando) return publicando;
+  publicando = publicarMenuAhora({ silencioso }).finally(() => (publicando = null));
+  return publicando;
+}
+async function publicarMenuAhora({ silencioso }) {
   const menu = menuActual();
+  if (!menu.productos.length) return null;
   const firma = JSON.stringify(menu);
   if (E.publicado?.firma === firma) return E.publicado;
   try {
     const r = await fetch('/api/publicar', {
       method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-sesion': sesion.token },
-      body: JSON.stringify({ menu, slug: E.publicado?.slug }),
+      headers: { 'content-type': 'application/json', 'x-dispositivo': LLAVE_DISPOSITIVO, ...(sesion?.token ? { 'x-sesion': sesion.token } : {}) },
+      body: JSON.stringify({ menu, slug: E.publicado?.slug, ejemplo: E.ejemplo === true }),
     });
     const d = await r.json();
     if (r.status === 401) guardarSesion(null);
@@ -763,8 +778,14 @@ function pintarPestana() {
   if (E.pestana === 'cartel') dibujarCartel(document.getElementById('lienzo'), specCartel(menu, E.registro.cartel));
   if (E.pestana === 'ficha' || E.pestana === 'sim') actualizarDerivados();
   if (E.pestana === 'sim') recalcularSim();
-  if (E.pestana === 'menu' && sesion && E.publicado && E.publicado.firma !== JSON.stringify(menu)) {
-    publicarMenu({ silencioso: true }).then((p) => p && E.pestana === 'menu' && pintarPestana());
+  // El enlace corto se crea (o se actualiza) solo; al terminar se vuelve a pintar la pestaña.
+  if (E.pestana === 'menu' && E.publicado?.firma !== JSON.stringify(menu)) {
+    publicarMenu({ silencioso: true }).then((p) => {
+      if (E.pestana !== 'menu') return;
+      if (p) return pintarPestana();
+      const aviso = document.getElementById('creando-enlace');
+      if (aviso) aviso.innerHTML = 'No pudimos crear tu enlace. Revisa tu internet y <button class="btn-txt" data-a="reintentar-enlace">vuelve a intentar</button>.';
+    });
   }
 }
 
@@ -773,34 +794,31 @@ function actualizarResultadosVivos() {
   guardar();
 }
 
-// Compartir es el final natural: WhatsApp → imagen del menú → PDF → QR.
-// Nunca se muestra ni se manda el enlace largo (el que lleva todo el menú dentro): espanta.
-// Sin enlace corto, WhatsApp, QR y copiar piden primero crear el enlace (registro ligero).
+// Compartir es el final natural: WhatsApp → imagen del menú → PDF → tarjeta con QR.
+// El enlace corto se crea solo (con o sin registro). Nunca se muestra ni se manda el enlace largo.
 function tabMenu(menu) {
   const enlace = enlaceMenu(menu);
   const corto = enlace.includes('/m/');
   const textoWA = `Mira el menú de ${menu.nombre} y haz tu pedido aquí:\n${enlace}`;
-  const botonWA = corto
-    ? `<a class="btn verde grande" href="https://wa.me/?text=${encodeURIComponent(textoWA)}" target="_blank" rel="noopener">💬 Mandar por WhatsApp</a>`
-    : `<button class="btn verde grande" data-a="enlace-corto">💬 Mandar por WhatsApp</button>`;
+  const listo = (html) => (corto ? html : html.replace('<a ', '<a aria-disabled="true" ').replace('<button ', '<button disabled '));
   return `<div class="tarjeta">
     <div class="cab-compartir"><img src="/img/compartir-moviles.png" alt="" width="84" height="85"><div><h3>Comparte tu menú</h3><p class="peq">Mándalo, guárdalo o imprímelo. Tus clientes piden desde ahí.</p></div></div>
     <div class="compartir">
-      ${botonWA}
+      ${listo(corto ? `<a class="btn verde grande" href="https://wa.me/?text=${encodeURIComponent(textoWA)}" target="_blank" rel="noopener">💬 Mandar por WhatsApp</a>` : '<button class="btn verde grande">💬 Mandar por WhatsApp</button>')}
       <button class="btn sec" data-a="imagen-menu">🖼️ Guardar imagen</button>
       <button class="btn sec" data-a="pdf-menu">🖨️ Imprimir o PDF</button>
-      <button class="btn sec" data-a="${corto ? 'ver-qr' : 'enlace-corto'}">🔳 Código QR</button>
+      ${listo('<button class="btn sec" data-a="ver-qr">🔳 Tarjeta con código QR</button>')}
     </div>
     ${
       corto
         ? `<div class="enlace" style="margin-top:12px"><input type="text" readonly value="${h(enlace)}" id="enlace"><button class="btn verde chico" data-a="copiar-enlace">Copiar</button></div>
            <p class="peq">Si cambias precios, tu menú se actualiza solo en este mismo enlace.</p>`
-        : `<p class="peq" style="margin-top:12px">${sesion ? 'Toca «Mandar por WhatsApp» y creamos tu enlace.' : 'Para mandarlo te damos un enlace corto con tu nombre, gratis. Solo te pediremos cómo te dicen y tu WhatsApp o correo.'}</p>`
+        : `<p class="peq" style="margin-top:12px" id="creando-enlace"><span class="giro" style="display:inline-block;vertical-align:middle"></span> Creando tu enlace…</p>`
     }
     <div id="hoja-qr"></div>
   </div>
   <p class="peq">Así lo ven tus clientes (no muestra tus costos ni tu domicilio):</p>
-  <iframe class="vista-menu" src="${h(enlace)}" title="Vista previa del menú"></iframe>`;
+  <iframe class="vista-menu" src="${h(enlaceLargo(menu))}" title="Vista previa del menú"></iframe>`;
 }
 
 function imagenMenu() {
@@ -1061,13 +1079,8 @@ document.addEventListener('click', async (ev) => {
       guardarSesion(null);
       E.fase = 'registro';
       break;
-    case 'enlace-corto':
-      if (!sesion) {
-        E._despues = 'publicar';
-        E.fase = 'registro';
-        break;
-      }
-      if (await publicarMenu()) toast('¡Listo! Ya tienes tu enlace');
+    case 'reintentar-enlace':
+      await publicarMenu();
       return pintarPestana();
     case 'imagen-menu': {
       const c = imagenMenu();
@@ -1086,21 +1099,35 @@ document.addEventListener('click', async (ev) => {
       return;
     }
     case 'ver-qr': {
-      const enlace = enlaceMenu();
-      const c = canvasQR(enlace, 720);
+      // Tarjeta con QR: nombre, qué vende, el QR, el enlace y el WhatsApp de la cocina.
+      const menu = menuActual();
       const caja = document.getElementById('hoja-qr');
+      const c = dibujarTarjetaQR(document.createElement('canvas'), menu, enlaceMenu(menu));
       if (!c) {
-        caja.innerHTML = '<div class="error-caja">El enlace largo no cabe en un código QR. Crea tu enlace corto y vuelve a intentar.</div>';
+        caja.innerHTML = '<div class="error-caja">Todavía estamos creando tu enlace. Intenta en unos segundos.</div>';
         return;
       }
-      c.className = 'qr';
-      caja.innerHTML = '<p class="peq">Imprímelo y pégalo donde te vean. Al escanearlo abren tu menú.</p>';
+      c.className = 'tarjeta-qr';
+      caja.innerHTML = '<p class="peq" style="margin-top:12px">Guárdala en tu celular, mándala o imprímela y pégala donde te vean. Al escanearla abren tu menú y piden.</p>';
       caja.appendChild(c);
-      caja.insertAdjacentHTML('beforeend', '<div class="botones"><button class="btn sec chico" data-a="bajar-qr">⬇ Descargar QR</button></div>');
+      caja.insertAdjacentHTML('beforeend', '<div class="botones"><button class="btn prim chico" data-a="bajar-qr">⬇ Guardar tarjeta</button><button class="btn sec chico" data-a="imprimir-qr">🖨️ Imprimir</button></div>');
+      c.scrollIntoView({ block: 'center', behavior: 'smooth' });
       return;
     }
     case 'bajar-qr':
-      return document.querySelector('#hoja-qr canvas').toBlob((b) => descargar(`qr-${slugArchivo(r.negocio.nombre)}.png`, b), 'image/png');
+      return document.querySelector('#hoja-qr canvas').toBlob(async (b) => {
+        const f = new File([b], `tarjeta-qr-${slugArchivo(r.negocio.nombre)}.png`, { type: 'image/png' });
+        if (navigator.canShare?.({ files: [f] })) await navigator.share({ files: [f] }).catch(() => descargar(f.name, b));
+        else descargar(f.name, b);
+      }, 'image/png');
+    case 'imprimir-qr': {
+      const url = document.querySelector('#hoja-qr canvas').toDataURL('image/png');
+      const w = window.open('', '_blank');
+      if (!w) return toast('Permite ventanas emergentes para imprimir');
+      w.document.write(`<!doctype html><title>Tarjeta · ${h(r.negocio.nombre)}</title><style>@page{margin:10mm}body{margin:0;text-align:center}img{max-width:100%;max-height:96vh}</style><img src="${url}" onload="setTimeout(()=>print(),200)">`);
+      w.document.close();
+      return;
+    }
     case 'continuar':
       E.fase = E.acciones.generar ? 'resultados' : 'entrevista';
       return render();

@@ -4,7 +4,8 @@
 //   POST /api/agente            corre el agente (entender | generar)
 //   POST /api/registro          registro ligero: alias + WhatsApp o correo → sesión
 //   GET  /api/registro          estado de la sesión (encabezado x-sesion)
-//   POST /api/publicar          guarda el menú público con enlace corto (requiere sesión)
+//   POST /api/publicar          guarda el menú público con enlace corto (sesión o llave de dispositivo)
+//   GET  /api/resumen           cifras anónimas: registros, cocinas, menús y qué venden (sin contactos)
 //   GET  /api/prospectos?clave= CSV de prospectos para el dueño del proyecto (CLAVE_ADMIN)
 //   GET  /m/<nombre>            menú publicado (HTML)
 //   GET  /m/<nombre>/menu.json  menú publicado en JSON (formato abre-tu-cocina/menu)
@@ -14,7 +15,7 @@
 
 import { ejecutarAgente, MAX_REGISTRO_BYTES } from './agente.mjs';
 import { registrar, sesion, quedanCocinas, contarCocina, exportarCSV, LIMITE_COCINAS } from './prospectos.mjs';
-import { publicar, obtener, htmlMenu } from './menus.mjs';
+import { publicar, obtener, htmlMenu, huellaDispositivo, resumen } from './menus.mjs';
 
 const VENTANA_MS = 10 * 60 * 1000;
 const POR_IP = Number(process.env.LIMITE_POR_IP || 20); // solicitudes con IA por IP cada 10 min
@@ -32,6 +33,7 @@ function limitar(ip, mapa = visitas, max = POR_IP) {
   return true;
 }
 const registrosPorIp = new Map();
+const publicacionesPorIp = new Map();
 
 function json(status, cuerpo, extra = {}) {
   return new Response(JSON.stringify(cuerpo), {
@@ -93,12 +95,17 @@ export async function manejar(req, { ip = 'local', plantilla } = {}) {
     if (ruta === '/api/publicar') {
       if (req.method !== 'POST') return json(405, { error: 'Método no permitido' });
       const s = await sesion(req.headers.get('x-sesion'));
-      if (!s) return json(401, { error: 'Regístrate para tener tu enlace corto.', registro: true });
+      const dispositivo = huellaDispositivo(req.headers.get('x-dispositivo'));
+      if (!s && !dispositivo) return json(400, { error: 'Falta identificar el dispositivo.' });
+      if (!limitar(ip, publicacionesPorIp, 40)) return json(429, { error: 'Vas muy rápido. Espera unos minutos.' });
       const entrada = await leerJSON(req);
-      const r = await publicar({ menu: entrada?.menu, slugPedido: entrada?.slug }, s);
+      const r = await publicar({ menu: entrada?.menu, slugPedido: entrada?.slug, ejemplo: entrada?.ejemplo === true }, { sesion: s, dispositivo });
       if (!r.ok) return json(400, { error: r.error });
       return json(200, { ok: true, slug: r.slug, url: `${url.origin}/m/${r.slug}` });
     }
+
+    // ---------- Resumen anónimo ----------
+    if (ruta === '/api/resumen' && req.method === 'GET') return json(200, await resumen());
 
     // ---------- Prospectos (solo el dueño del proyecto) ----------
     if (ruta === '/api/prospectos') {

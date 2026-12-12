@@ -1,0 +1,57 @@
+<!doctype html>
+<!--
+  resumen.html · Cifras ANÓNIMAS de uso: cuántas cocinas se registran, cuántas se arman con IA,
+  cuántos menús hay y qué venden. Nunca muestra alias, teléfonos ni correos (eso solo está en el
+  CSV protegido con CLAVE_ADMIN). Es el primer paso del panel administrativo.
+-->
+<html lang="es-MX">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>Resumen · Abre tu cocina</title>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;800&family=Nunito+Sans:wght@400;700;800&display=swap" />
+    <link rel="stylesheet" href="/app.css" />
+    <style>
+      main { max-width: 900px; }
+      .cifras { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin: 14px 0 20px; }
+      .cifras div { background: #fff; border: 2px solid var(--borde); border-radius: 18px; padding: 14px; text-align: center; }
+      .cifras b { display: block; font: 800 44px/1 var(--serif); color: var(--azul); }
+      .cifras span { font-size: 14px; color: var(--tinta2); font-weight: 700; }
+      table { width: 100%; border-collapse: collapse; background: #fff; border-radius: 14px; overflow: hidden; font-size: 15px; }
+      th, td { padding: 10px 12px; border-bottom: 1px solid var(--borde); text-align: left; vertical-align: top; }
+      th { background: var(--suave); font-size: 13px; }
+      .vacio { text-align: center; color: var(--tinta2); padding: 30px; }
+    </style>
+  </head>
+  <body>
+    <header class="barra"><a class="marca" href="/"><span class="olla">🍲</span> Abre tu cocina</a></header>
+    <main>
+      <h1>Cómo va</h1>
+      <p class="sub">Cifras anónimas, sin nombres, teléfonos ni correos. No incluye las cocinas de ejemplo.</p>
+      <div class="cifras" id="cifras"><div><b>…</b><span>Cargando</span></div></div>
+      <h2>Cocinas con menú publicado</h2>
+      <div id="tabla"></div>
+      <p class="peq" id="pie"></p>
+    </main>
+    <script>
+      const h = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+      fetch('/api/resumen', { cache: 'no-store' })
+        .then((r) => r.json())
+        .then((d) => {
+          document.getElementById('cifras').innerHTML = [
+            [d.registros, 'Personas registradas'],
+            [d.cocinasConIA, 'Cocinas armadas con IA'],
+            [d.menusPublicados, 'Menús publicados'],
+            [d.menusDeEjemplo, 'Pruebas con ejemplos'],
+          ].map(([n, t]) => `<div><b>${n}</b><span>${t}</span></div>`).join('');
+          document.getElementById('tabla').innerHTML = d.ultimos.length
+            ? `<table><thead><tr><th>#</th><th>Negocio</th><th>Vende</th><th>Zona</th><th>Registro</th><th>Fecha</th></tr></thead><tbody>${d.ultimos
+                .map((x) => `<tr><td>${h(x.cocina)}</td><td><b>${h(x.negocio)}</b></td><td>${x.vende.map(h).join('<br>')}</td><td>${h(x.zona)}</td><td>${h(x.registrada)}</td><td>${new Date(x.fecha).toLocaleString('es-MX', { dateStyle: 'short', timeStyle: 'short' })}</td></tr>`)
+                .join('')}</tbody></table>`
+            : '<div class="vacio">Todavía no hay menús publicados.</div>';
+          document.getElementById('pie').textContent = 'Actualizado: ' + new Date(d.generado).toLocaleString('es-MX');
+        })
+        .catch(() => (document.getElementById('cifras').innerHTML = '<div><b>—</b><span>No se pudo cargar</span></div>'));
+    </script>
+  </body>

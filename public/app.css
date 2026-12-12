@@ -244,3 +244,4 @@ main.legal ul { padding-left: 20px; }
 .cab-compartir h3 { margin: 0; color: var(--azul); font: 800 22px/1.1 var(--serif); }
 .cab-compartir p { margin: 2px 0 0; }
 .tarjeta.suave .chip.ej { background: #fff; border: 2px solid var(--borde); }
+canvas.tarjeta-qr { width: 100%; max-width: 360px; height: auto; display: block; margin: 8px auto; border-radius: 16px; box-shadow: var(--sombra); }

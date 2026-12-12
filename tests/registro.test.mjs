@@ -76,7 +76,7 @@ test('cupo: sin cocinas nuevas responde 403 antes de llamar a la IA', async () =
 test('publicar: enlace corto, JSON público sin costos y solo el dueño actualiza', async () => {
   const a = await (await llamar('/api/registro', 'POST', { alias: 'A', whatsapp: '999 000 0003', acepta: true })).json();
   const b = await (await llamar('/api/registro', 'POST', { alias: 'B', whatsapp: '999 000 0004', acepta: true })).json();
-  assert.equal((await llamar('/api/publicar', 'POST', { menu: menuPozole() })).status, 401);
+  assert.equal((await llamar('/api/publicar', 'POST', { menu: menuPozole() })).status, 400); // sin sesión ni dispositivo
 
   const sucio = { ...menuPozole(), costoTanda: 500, margen: 0.4, productos: menuPozole().productos.map((p) => ({ ...p, ingredientes: [{ nombre: 'maíz', costo: 30 }] })) };
   const pa = await (await llamar('/api/publicar', 'POST', { menu: sucio }, { 'x-sesion': a.token })).json();
@@ -113,4 +113,31 @@ test('prospectos: CSV solo con CLAVE_ADMIN', async () => {
   assert.equal(r.status, 200);
   assert.match(await r.text(), /"alias","whatsapp"/);
   delete process.env.CLAVE_ADMIN;
+});
+
+test('publicar sin registro: llave de dispositivo, prefijo de ejemplo y solo su dueño actualiza', async () => {
+  const llaveA = 'aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa';
+  const llaveB = 'bbbbbbbb-2222-4222-8222-bbbbbbbbbbbb';
+  const m = { ...menuPozole(), nombre: 'Tamales Doña Anónima' };
+  const a1 = await (await llamar('/api/publicar', 'POST', { menu: m }, { 'x-dispositivo': llaveA })).json();
+  assert.equal(a1.slug, 'tamales-dona-anonima');
+  const a2 = await (await llamar('/api/publicar', 'POST', { menu: m, slug: a1.slug }, { 'x-dispositivo': llaveA })).json();
+  assert.equal(a2.slug, a1.slug); // mismo dispositivo: actualiza
+  const b1 = await (await llamar('/api/publicar', 'POST', { menu: m }, { 'x-dispositivo': llaveB })).json();
+  assert.notEqual(b1.slug, a1.slug); // otro dispositivo: no pisa
+  const ej = await (await llamar('/api/publicar', 'POST', { menu: m, ejemplo: true }, { 'x-dispositivo': llaveA })).json();
+  assert.match(ej.slug, /^ejemplo-/);
+  assert.equal((await llamar('/api/publicar', 'POST', { menu: m }, { 'x-dispositivo': 'no-es-llave' })).status, 400);
+});
+
+test('resumen anónimo: cifras y negocios, nunca contactos', async () => {
+  const r = await llamar('/api/resumen');
+  assert.equal(r.status, 200);
+  const texto = await r.text();
+  const d = JSON.parse(texto);
+  assert.ok(d.registros >= 1);
+  assert.ok(d.menusPublicados >= 1);
+  assert.ok(d.menusDeEjemplo >= 1);
+  assert.ok(d.ultimos.every((x) => !x.negocio.startsWith('ejemplo')));
+  assert.doesNotMatch(texto, /52999000|@ejemplo\.com|Doña Prueba|Tacos Prueba/);
 });
