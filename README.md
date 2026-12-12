@@ -1,10 +1,10 @@
 # 🍲 Abre tu cocina
 
-**Tu sazón ya es un negocio.** En México, Colombia y en cualquier ciudad hay alguien que hace el mejor pozole, los mejores tamales o las mejores arepas de su colonia. Abrir un restaurante cuesta mucho, pero esa persona ya cocina para su familia, y preparar un poco más para vender le sale barato. Lo que le falta es saber **qué vender, a cuánto y cómo anunciarlo**.
+**De tu cocina a WhatsApp.** En México, Colombia y en cualquier ciudad hay alguien que hace el mejor pozole, los mejores tamales o las mejores arepas de su colonia. Abrir un restaurante cuesta mucho, pero esa persona ya cocina para su familia, y preparar un poco más para vender le sale barato. Lo que le falta es saber **qué vender, a cuánto y cómo anunciarlo**.
 
 *Abre tu cocina* es un iniciador de negocio pensado para el celular. La persona cuenta con sus palabras qué cocina («Quiero vender hamburguesas gourmet los viernes y sábados…»). Un agente con IA convierte ese relato en datos, detecta qué falta y hace pocas preguntas. Al final, la persona recibe todo listo:
 
-1. **Menú móvil con enlace para compartir.** Muestra productos, precios en MXN, días y horario, forma de entrega y cómo pedir. No muestra costos ni domicilio, y abre en incógnito sin cuenta.
+1. **Menú para pedir, con enlace corto y código QR** (`/m/tortas-el-guero`). Se comparte por WhatsApp en un toque, se guarda como imagen o PDF para imprimir, y el QR lleva directo al formulario de pedidos. No muestra costos ni domicilio, y abre en incógnito sin cuenta.
 2. **Cartel cuadrado (1080×1080) para WhatsApp e Instagram,** con un texto listo para copiar y los mismos precios y horarios del menú.
 3. **Ficha privada de costo por porción y precio propuesto.** Trae el desglose, los datos que faltan y un recálculo inmediato. Si falta un costo, el resultado sale como **parcial**.
 
@@ -31,10 +31,18 @@ Lo decimos abiertamente porque el proyecto también sirve para aprender a pedirl
 
 ## Cómo se usa (sin programar)
 
-1. Escribe tu relato o toca un ejemplo (🍔 hamburguesas, 🇲🇽 pozole, 🫔 tamales).
-2. Revisa los 4 pasos: **negocio → productos → cuándo y cómo → precio**. Los campos amarillos son lo que falta.
-3. Toca **«Generar mis 3 entregables»**.
-4. Comparte el enlace del menú, descarga el cartel y guarda tu ficha de costos.
+1. **Cuenta** qué cocinas, o toca un ejemplo para ver cómo queda (los ejemplos no piden nada).
+2. La primera vez te pedimos **cómo te dicen** y tu **WhatsApp o correo**. Es gratis y te da 2 cocinas con el asistente; corregirlas no gasta.
+3. **Revisa** los 4 pasos: negocio → productos → cuándo y cómo → precio. Los campos amarillos son lo que falta.
+4. **Comparte**: WhatsApp, imagen del menú, PDF o código QR.
+
+### Por qué un registro ligero y no un código
+
+La primera versión pedía un «código de demo» para usar la IA. Lo quitamos: nadie que cocina sabe qué es eso. Ahora la persona deja su apodo y su WhatsApp o correo, que es justo el contacto con el que después se le puede ofrecer un asistente que atienda sus pedidos. El costo de la IA (centavos por cocina) se paga con ese prospecto. Detalles en [server/prospectos.mjs](server/prospectos.mjs) y el [aviso de privacidad](public/privacidad.html).
+
+- Cupo: `LIMITE_COCINAS` (2) cocinas nuevas por contacto. Volver a registrar el mismo número no regala cupo.
+- No se pide nombre completo ni se guarda la IP. Los costos de la persona se quedan en su celular.
+- Si la IA falla, **no** se cambia su historia por un guion: se conserva su texto y llena su menú a mano en los mismos 4 pasos.
 
 ## Cómo trabaja el agente
 
@@ -59,21 +67,26 @@ Registro aprobado ─▶ Gemini ──▶ calcular_precios
   - El precio se redondea hacia arriba a múltiplos de $5. No se inventan precios de tienda.
   - El precio manual con costos incompletos **no** confirma el margen.
 - **Un solo registro** ([public/lib/esquema.js](public/lib/esquema.js)) alimenta el menú, el cartel, el texto y la ficha. Por eso los precios siempre coinciden.
-- Si el modelo se salta un paso obligatorio, el código lo ejecuta y la pestaña **✦ Agente** lo marca como «ejecutada por el código como respaldo».
-- En la pestaña **✦ Agente** se ve cada llamada: herramienta, entrada, salida y si fue rechazada.
+- Si el modelo se salta un paso obligatorio, el código lo ejecuta y la pestaña **⚙️ Por dentro** lo marca como «ejecutada por el código como respaldo».
+- En la pestaña **⚙️ Por dentro** se ve cada llamada: herramienta, entrada, salida y si fue rechazada. La persona que cocina no necesita verla; está para el jurado y para quien estudia.
 
-### Modo de ejemplo
+### Ejemplos fijos
 
-Si no hay `GEMINI_API_KEY`, o si se desmarca «Usar el agente con IA», un **guion fijo sustituye solo al modelo** ([server/ejemplo.mjs](server/ejemplo.mjs)). Las herramientas, la validación y los cálculos son los mismos y se ejecutan de verdad. La interfaz lo marca como **«Modo de ejemplo»**.
+Los botones de ejemplo (y el servidor sin `GEMINI_API_KEY`) usan un **guion fijo que sustituye solo al modelo** ([server/ejemplo.mjs](server/ejemplo.mjs)). Las herramientas, la validación y los cálculos son los mismos y se ejecutan de verdad. La pestaña «Por dentro» lo marca como «Ejemplo fijo».
+
+### El menú en JSON
+
+Cada menú publicado también está en `/m/<nombre>/menu.json`, con un formato documentado y estable (`abre-tu-cocina/menu`, v2): productos, precios, opciones, horario, entrega y pagos, **sin costos**. Es el enchufe para herramientas futuras, como un asistente que conteste el WhatsApp de la cocina con el menú real. Ver [docs/menu-json.md](docs/menu-json.md).
 
 ## Arrancar
 
-Requisito: Node 20 o más reciente. No hay dependencias que instalar.
+Requisito: Node 20 o más reciente. Dos dependencias pequeñas: `@netlify/blobs` (guardar contactos y menús) y `qrcode-generator` (QR, copiado en `public/vendor`).
 
 ```bash
+npm install
 cp .env.example .env      # pon tu GEMINI_API_KEY (opcional)
-npm run dev               # http://localhost:8788
-npm test                  # 23 pruebas: costos, privacidad del menú, bucle del agente
+npm run dev               # http://localhost:8788 (en local los datos van a .datos/)
+npm test                  # 30 pruebas: costos, privacidad del menú, bucle del agente, registro y enlaces cortos
 ```
 
 ### Variables de entorno (solo servidor)
@@ -82,9 +95,10 @@ npm test                  # 23 pruebas: costos, privacidad del menú, bucle del 
 | --- | --- |
 | `GEMINI_API_KEY` | Llave de Gemini. Sin ella, la app corre en modo de ejemplo. |
 | `GEMINI_MODEL` | Opcional; lista separada por comas con respaldo. Por defecto `gemini-flash-lite-latest,gemini-flash-latest,gemini-2.5-flash-lite`. |
-| `CODIGO_DEMO` | Opcional. Si se define, exige el encabezado `x-codigo-demo` para usar Gemini (el modo de ejemplo queda abierto). |
+| `LIMITE_COCINAS` | Cocinas nuevas con IA por contacto registrado (2). |
+| `CLAVE_ADMIN` | Opcional. Permite descargar los prospectos en CSV: `/api/prospectos?clave=…`. |
 | `MODO_EJEMPLO` | `1` fuerza el modo de ejemplo. |
-| `LIMITE_POR_IP`, `LIMITE_TOTAL` | Llamadas por IP cada 10 minutos (12) y tope por instancia (300). |
+| `LIMITE_POR_IP`, `LIMITE_TOTAL` | Llamadas por IP cada 10 minutos (20) y tope por instancia (300). |
 
 La llave solo vive en el servidor: viaja en el encabezado `x-goog-api-key`, nunca en la URL, el frontend ni los registros.
 
@@ -93,15 +107,15 @@ La llave solo vive en el servidor: viaja en el encabezado `x-goog-api-key`, nunc
 ```bash
 netlify init                                   # crea el sitio (publish: public, functions: netlify/functions)
 netlify env:set GEMINI_API_KEY <tu-llave>      # opcional
-netlify env:set CODIGO_DEMO <código>           # recomendado si el sitio es público
+netlify env:set CLAVE_ADMIN <clave-larga>      # opcional: CSV de prospectos
 netlify deploy --prod
 ```
 
 ## Límites y seguridad
 
 - El relato admite hasta 1,200 caracteres y el registro hasta 20 KB. Se aceptan máximo 3 productos y 12 ingredientes por producto. El agente da máximo 6 vueltas y cada corrida tiene un presupuesto de 24 s (`LIMITE_MS`) con modelos de respaldo si uno falla o se satura.
-- Hay un límite de solicitudes por IP y un tope por instancia. En serverless son límites de mejor esfuerzo; para una demo pública usa `CODIGO_DEMO`.
-- El **menú público** solo lleva campos públicos dentro del `#hash` del enlace. No guarda nada en un servidor, así que abre en incógnito.
+- Protección de la cuota de IA: registro ligero, cupo por contacto, límite por IP y tope por instancia (en serverless, los dos últimos son de mejor esfuerzo). La cuenta de Google tiene además un tope de gasto.
+- El **menú público** pasa por `sanitizarMenu()`, que lo reconstruye campo por campo: lo que no es público se descarta. Con registro se guarda en Netlify Blobs con enlace corto; sin registro viaja dentro del `#hash` del enlace y no se guarda en ningún servidor.
 - Las **comandas** se guardan en el `localStorage` del dispositivo. Es un panel local pensado para empezar, no un sistema de pedidos en línea.
 - La guía de higiene, permisos e impuestos es información general, no asesoría legal ni fiscal.
 - Fuera de alcance: cuentas de Meta, integración oficial con WhatsApp, anuncios pagados, cobros y scraping de precios.
@@ -110,12 +124,13 @@ netlify deploy --prod
 
 ```
 public/            sitio estático (sin build)
-  index.html       app móvil
+  index.html       app móvil · privacidad.html (aviso de privacidad)
   app.js, app.css  entrevista, resultados y pestañas
   menu.html        menú público + pedidos + panel de comandas (autocontenido; también es el kit descargable)
-  lib/             costos.js · esquema.js · cartel.js · ejemplos.js · recursos.js (compartidos con el servidor)
-server/            agente.mjs (Gemini + herramientas) · ejemplo.mjs · http.mjs (límites) · dev.mjs
-netlify/functions/ agente.mjs → /api/agente
+  lib/             costos.js · esquema.js · cartel.js · imagen-menu.js · qr.js · ejemplos.js · recursos.js
+server/            agente.mjs (Gemini + herramientas) · ejemplo.mjs · http.mjs (rutas y límites)
+                   prospectos.mjs (registro ligero) · menus.mjs (enlaces cortos) · almacen.mjs (Blobs o archivos) · dev.mjs
+netlify/functions/ api.mjs → /api/* y /m/*
 tests/             node:test
 presentacion/      página de presentación del proyecto (sitio aparte, con formulario de contacto)
 docs/              arquitectura, cómo se construyó, guion del video y checklist de entrega
@@ -123,7 +138,9 @@ docs/              arquitectura, cómo se construyó, guion del video y checklis
 
 ## Lo que sigue
 
-Cuando muchas cocinas caseras estén vendiendo, el siguiente paso natural es un **directorio de cocinas por ciudad** para encontrar «el mejor pozole cerca de mí». Más adelante vendrían herramientas para quien ya recibe muchos pedidos: un asistente que conteste mientras cocinas, inventario y punto de venta.
+Cuando muchas cocinas caseras estén vendiendo, el siguiente paso natural es un **directorio de cocinas por ciudad** para encontrar «el mejor pozole cerca de mí». Más adelante vendrían herramientas para quien ya recibe muchos pedidos: **un asistente que conteste el WhatsApp mientras cocinas** (leyendo el menú en JSON), inventario y punto de venta.
+
+**Modelo de negocio:** la herramienta es gratis para la cocina. A cambio deja su contacto, y a quien ya vende se le puede ofrecer el asistente de WhatsApp. Así la IA gratuita se paga sola y la cocina decide si quiere más.
 
 ## Licencia
 

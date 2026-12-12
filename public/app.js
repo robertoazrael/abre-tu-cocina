@@ -16,15 +16,22 @@
 //    se derivan siempre de E.registro con lib/esquema.js (una sola fuente de verdad).
 // 5. El agente vive en el servidor (/api/agente). Este archivo solo le manda el
 //    relato o el registro aprobado y muestra lo que el agente hizo.
+// 6. Para usar el asistente con IA, la persona deja cómo le dicen y su WhatsApp o
+//    correo (fase 'registro'). Los ejemplos fijos no piden nada. Si la IA falla,
+//    NUNCA se cambia su historia por un guion: se le deja llenar su menú a mano.
+// 7. Textos para la persona sin palabras técnicas ("IA", "agente", "app"): esas
+//    solo aparecen en la pestaña «Por dentro», pensada para quien evalúa o estudia.
 // ============================================================================
 
 import { analizarProducto, mxn, LIMITES, esNumero } from './lib/costos.js';
 import {
-  productoVacio, menuPublico, specCartel, textoCompartir, codificar, DIAS, PAGOS, NOMBRE_CANAL, MAX_PRODUCTOS, MAX_INGREDIENTES,
+  productoVacio, registroVacio, menuPublico, specCartel, textoCompartir, codificar, DIAS, PAGOS, NOMBRE_CANAL, MAX_PRODUCTOS, MAX_INGREDIENTES,
 } from './lib/esquema.js';
 import { EJEMPLOS } from './lib/ejemplos.js';
 import { dibujarCartel } from './lib/cartel.js';
 import { RECURSOS, listaRecursos } from './lib/recursos.js';
+import { dibujarImagenMenu } from './lib/imagen-menu.js';
+import { canvasQR } from './lib/qr.js';
 
 // ---------------- Estado ----------------
 const CLAVE = 'abre-tu-cocina:v1';
@@ -32,11 +39,27 @@ const app = document.getElementById('app');
 const pie = document.getElementById('pie');
 const inicial = () => ({
   fase: 'inicio', relato: '', registro: null, preguntas: [], mensaje: '', paso: 0,
-  acciones: { entender: null, generar: null }, pestana: 'menu', sim: { cant: {}, jornadas: null }, usarIA: true,
+  acciones: { entender: null, generar: null }, pestana: 'menu', sim: { cant: {}, jornadas: null },
+  ejemplo: false, // true si esta cocina salió de un ejemplo fijo (no gasta IA, no pide registro)
+  publicado: null, // { slug, url, firma } del enlace corto
 });
 let E = cargar();
-let servidor = { gemini: false, requiereCodigo: false, modelo: '' };
-let codigoDemo = sessionStorage.getItem('atc-codigo') || '';
+let servidor = { ia: false, cocinasMax: 2, modelo: '' };
+// Sesión del registro ligero: { token, alias, quedan }. Se guarda aparte del borrador.
+const CLAVE_SESION = 'abre-tu-cocina:sesion';
+let sesion = (() => {
+  try {
+    return JSON.parse(localStorage.getItem(CLAVE_SESION)) || null;
+  } catch {
+    return null;
+  }
+})();
+function guardarSesion(s) {
+  sesion = s;
+  if (s) localStorage.setItem(CLAVE_SESION, JSON.stringify(s));
+  else localStorage.removeItem(CLAVE_SESION);
+  pintarPastilla();
+}
 
 function cargar() {
   try {
@@ -103,38 +126,63 @@ function slugArchivo(s) {
 
 // ---------------- Servidor ----------------
 async function estadoServidor() {
-  const q = new URLSearchParams(location.search);
-  if (q.get('codigo')) {
-    codigoDemo = q.get('codigo').slice(0, 64);
-    sessionStorage.setItem('atc-codigo', codigoDemo);
-    history.replaceState(null, '', location.pathname + location.hash);
-  }
   try {
-    const r = await fetch('/api/agente');
-    servidor = await r.json();
+    servidor = await (await fetch('/api/agente')).json();
   } catch {
-    servidor = { gemini: false };
+    servidor = { ia: false };
   }
-  if (!servidor.gemini || (servidor.requiereCodigo && !codigoDemo)) E.usarIA = false;
+  if (sesion?.token) {
+    // Refresca cuántas cocinas le quedan; si la sesión ya no existe, se olvida.
+    const r = await fetch('/api/registro', { headers: { 'x-sesion': sesion.token } }).catch(() => null);
+    if (r?.status === 401) guardarSesion(null);
+    else if (r?.ok) guardarSesion({ ...sesion, ...(await r.json()) });
+  }
   pintarPastilla();
 }
 
 function pintarPastilla() {
   const p = document.getElementById('pastilla-modo');
-  const ia = servidor.gemini && E.usarIA;
-  p.className = 'pastilla ' + (ia ? 'ia' : 'ej');
-  p.textContent = ia ? '✦ Agente con Gemini' : 'Modo de ejemplo';
-  p.title = ia ? `Modelo: ${servidor.modelo}` : 'Sin IA: un guion fijo sustituye al modelo; las herramientas sí se ejecutan.';
+  p.className = 'pastilla' + (sesion ? ' ia' : ' oculto');
+  p.textContent = sesion ? `👋 ${sesion.alias}` : '';
+  p.title = sesion ? `Cocinas nuevas que te quedan: ${sesion.quedan ?? '?'}` : '';
 }
 
-async function llamarAgente(cuerpo) {
-  const ejemplo = !(servidor.gemini && E.usarIA);
+/** ¿Esta cocina usa la IA? Solo si el servidor la tiene y no es un ejemplo fijo. */
+const usaIA = () => servidor.ia && !E.ejemplo;
+
+async function llamarAgente(cuerpo, { forzarEjemplo = false } = {}) {
+  const ejemplo = forzarEjemplo || !usaIA();
   const headers = { 'content-type': 'application/json' };
-  if (codigoDemo) headers['x-codigo-demo'] = codigoDemo;
+  if (sesion?.token) headers['x-sesion'] = sesion.token;
   const r = await fetch('/api/agente', { method: 'POST', headers, body: JSON.stringify({ ...cuerpo, ejemplo }) });
-  const datos = await r.json().catch(() => ({ error: 'Respuesta inválida del servidor.' }));
-  if (!r.ok) throw Object.assign(new Error(datos.error || 'Error'), { codigo: datos.codigo, puedeEjemplo: datos.puedeEjemplo && !ejemplo });
+  const datos = await r.json().catch(() => ({ error: 'No pudimos conectarnos. Revisa tu internet.', manual: true }));
+  if (!r.ok) throw Object.assign(new Error(datos.error || 'Algo falló'), { registro: datos.registro, cupo: datos.cupo, manual: datos.manual !== false });
+  if (typeof datos.quedan === 'number' && sesion) guardarSesion({ ...sesion, quedan: datos.quedan });
   return datos;
+}
+
+/** Guarda el menú en el servidor para tener enlace corto (/m/nombre). Solo con registro. */
+async function publicarMenu({ silencioso = false } = {}) {
+  if (!sesion?.token) return null;
+  const menu = menuActual();
+  const firma = JSON.stringify(menu);
+  if (E.publicado?.firma === firma) return E.publicado;
+  try {
+    const r = await fetch('/api/publicar', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-sesion': sesion.token },
+      body: JSON.stringify({ menu, slug: E.publicado?.slug }),
+    });
+    const d = await r.json();
+    if (r.status === 401) guardarSesion(null);
+    if (!r.ok) throw new Error(d.error);
+    E.publicado = { slug: d.slug, url: d.url, firma };
+    guardar();
+    return E.publicado;
+  } catch (e) {
+    if (!silencioso) toast(e.message || 'No se pudo crear tu enlace');
+    return null;
+  }
 }
 
 // ---------------- Derivados ----------------
@@ -144,7 +192,9 @@ function analisis() {
 function menuActual() {
   return menuPublico(E.registro).menu;
 }
+/** Enlace para pedir: el corto si ya está publicado y al día; si no, el largo (menú dentro del enlace). */
 function enlaceMenu(menu = menuActual()) {
+  if (E.publicado && E.publicado.firma === JSON.stringify(menu)) return E.publicado.url;
   return `${location.origin}/menu.html#m=${codificar(menu)}`;
 }
 function bloqueosGenerar() {
@@ -165,37 +215,47 @@ function render() {
   pie.innerHTML = '';
   if (E.fase === 'inicio') vistaInicio();
   else if (E.fase === 'trabajando') vistaTrabajando();
+  else if (E.fase === 'registro') vistaRegistro();
   else if (E.fase === 'entrevista') vistaEntrevista();
   else if (E.fase === 'resultados') vistaResultados();
   window.scrollTo(0, 0);
 }
 
 // ---------------- 1. Inicio ----------------
+// Portada que se entiende casi sin leer: 3 pasos con imagen y lo que te llevas.
+// Las imágenes viven en /img; si falta alguna, se ve el emoji.
+const PASOS_PORTADA = [
+  ['cuenta', '🍲', 'Cuenta', 'qué cocinas'],
+  ['revisa', '📝', 'Revisa', 'tus precios'],
+  ['comparte', '📲', 'Comparte', 'por WhatsApp'],
+];
+const ENTREGAS = [
+  ['menu', '🍔', 'Menú para pedir'],
+  ['cartel', '🖼️', 'Cartel para anunciar'],
+  ['costos', '🔒', 'Tus cuentas, solo para ti'],
+];
+const ilustracion = (nombre, emoji) => `<span class="ilus"><img src="/img/${nombre}.png" alt="" onerror="this.remove()"><span class="emo">${emoji}</span></span>`;
+
 function vistaInicio() {
   app.innerHTML = `
-    <h1>Tu sazón ya es un negocio.</h1>
-    <p class="sub">¿Tu mamá hace el mejor pozole de la colonia? ¿Tu tía, unos tamales que todos piden? No necesitas abrir un restaurante. Cuéntanos qué cocinas y te armamos <b>menú, cartel y cuentas claras</b> para empezar a vender desde tu casa.</p>
+    <section class="portada">
+      <h1>De tu cocina <span class="resalta">a WhatsApp</span></h1>
+      <ol class="tres-pasos">${PASOS_PORTADA.map(([n, e, t, s]) => `<li class="p-${n}">${ilustracion('paso-' + n, e)}<b>${t}</b><small>${s}</small></li>`).join('')}</ol>
+      <ul class="entregas">${ENTREGAS.map(([n, e, t]) => `<li>${ilustracion('entrega-' + n, e)}<span>${t}</span></li>`).join('')}</ul>
+    </section>
     <div class="tarjeta">
-      <label class="campo" for="relato"><span>Cuéntanos con tus palabras</span></label>
-      <textarea id="relato" maxlength="1200" placeholder="Ej. Quiero vender hamburguesas gourmet los viernes y sábados…">${h(E.relato)}</textarea>
+      <label class="campo" for="relato"><span>¿Qué cocinas? Cuéntalo como a una amiga</span></label>
+      <textarea id="relato" maxlength="1200" placeholder="Ej. Hago pozole rojo los domingos. El litro me sale en 45 pesos y lo quiero dar en 90…">${h(E.relato)}</textarea>
       <div class="peq" style="text-align:right"><span id="cuenta">${E.relato.length}</span>/1200</div>
-      <p class="peq" style="margin:6px 0 8px">¿No sabes qué escribir? Toca un ejemplo:</p>
-      <div class="chips">${EJEMPLOS.map((e) => `<button class="chip ej" data-a="ejemplo" data-id="${e.id}">${h(e.etiqueta)}</button>`).join('')}</div>
       <div id="err"></div>
-      <button class="btn prim ancho" style="margin-top:14px" data-a="entender">Armar mi cocina →</button>
-      ${
-        servidor.gemini
-          ? `<label class="modo"><input type="checkbox" data-a="toggle-ia" ${E.usarIA ? 'checked' : ''}> Usar el agente con IA (Gemini). Desmárcalo para el modo de ejemplo.</label>`
-          : `<p class="modo">⚠️ Modo de ejemplo: la IA no está configurada; un guion fijo hace de modelo y las herramientas sí se ejecutan.</p>`
-      }
-      ${servidor.gemini && servidor.requiereCodigo ? `<label class="campo" style="margin-top:10px"><span>Código de demo</span><input type="text" id="codigo" value="${h(codigoDemo)}" placeholder="Te lo da quien te compartió el enlace"></label>` : ''}
+      <button class="btn prim ancho grande" data-a="entender">Arma tu menú →</button>
+      <p class="peq centro">Gratis · Sin instalar nada</p>
     </div>
-    <div class="como">
-      <div><b class="n">1</b><span><b>Cuéntalo como se lo dirías a una amiga.</b> El agente entiende qué vendes, cuándo y a cuánto te sale.</span></div>
-      <div><b class="n">2</b><span><b>Confirma en 4 pasos cortos.</b> Te marca lo que falta; tú corriges o completas.</span></div>
-      <div><b class="n">3</b><span><b>Recibe todo listo:</b> menú con enlace, cartel para WhatsApp e Instagram, ficha de costos, simulador de ventas, formulario de pedidos y guía para publicar.</span></div>
+    <div class="tarjeta suave">
+      <b>¿Primero quieres ver cómo queda?</b>
+      <div class="chips" style="margin-top:8px">${EJEMPLOS.map((e) => `<button class="chip ej" data-a="ejemplo" data-id="${e.id}">${h(e.etiqueta)}</button>`).join('')}</div>
     </div>
-    ${E.registro ? `<p style="margin-top:18px"><button class="btn sec ancho" data-a="continuar">Continuar con «${h(E.registro.negocio.nombre || 'mi borrador')}»</button></p>` : ''}
+    ${E.registro ? `<p style="margin-top:18px"><button class="btn sec ancho" data-a="continuar">Seguir con «${h(E.registro.negocio.nombre || 'mi borrador')}»</button></p>` : ''}
   `;
   const ta = document.getElementById('relato');
   ta.addEventListener('input', () => {
@@ -203,31 +263,98 @@ function vistaInicio() {
     document.getElementById('cuenta').textContent = ta.value.length;
     guardar();
   });
-  document.getElementById('codigo')?.addEventListener('input', (e) => {
-    codigoDemo = e.target.value.trim();
-    sessionStorage.setItem('atc-codigo', codigoDemo);
-  });
+}
+
+// ---------------- 1b. Registro ligero ----------------
+// A cambio de usar el asistente gratis, la persona deja cómo le dicen y su WhatsApp o correo.
+// No pedimos nombre completo. Cupo: servidor.cocinasMax cocinas nuevas por contacto.
+function vistaRegistro() {
+  const despues = E._despues === 'publicar' ? 'tu enlace corto' : 'tu menú';
+  app.innerHTML = `
+    <h2 style="margin-top:12px">Antes de armar ${despues}…</h2>
+    <p class="sub">Es <b>gratis</b>. Solo dinos cómo te llamamos y dónde te encontramos.</p>
+    <form class="tarjeta" id="form-registro" novalidate>
+      <label class="campo"><span>¿Cómo te dicen?</span>
+        <input type="text" name="alias" maxlength="40" autocomplete="nickname" placeholder="Ej. Doña Lupe, Tortas El Güero" value="${h(E._alias || '')}">
+        <small>No tiene que ser tu nombre completo. Como te conoce tu clientela.</small></label>
+      <label class="campo"><span>Tu WhatsApp</span>
+        <input type="tel" name="whatsapp" inputmode="tel" autocomplete="tel" maxlength="20" placeholder="10 dígitos"></label>
+      <label class="campo"><span>o tu correo</span>
+        <input type="text" name="correo" inputmode="email" autocomplete="email" maxlength="120" placeholder="Si prefieres no dar tu WhatsApp"></label>
+      <label class="casilla"><input type="checkbox" name="acepta"> Leí y acepto el <a href="/privacidad.html" target="_blank" rel="noopener">aviso de privacidad</a>.</label>
+      <label class="casilla"><input type="checkbox" name="aceptaContacto"> Quiero que me avisen de herramientas nuevas para mi cocina.</label>
+      <div id="err"></div>
+      <button class="btn prim ancho grande" type="submit">Seguir →</button>
+      <p class="peq centro">Con cada WhatsApp o correo puedes armar ${servidor.cocinasMax || 2} cocinas. Puedes corregirlas las veces que quieras.</p>
+    </form>
+    <p class="centro"><button class="btn-txt" data-a="ir-ejemplos">Mejor ver un ejemplo primero</button></p>`;
+  document.getElementById('form-registro').addEventListener('submit', registrarme);
+}
+
+async function registrarme(ev) {
+  ev.preventDefault();
+  const f = new FormData(ev.target);
+  const datos = { alias: f.get('alias'), whatsapp: f.get('whatsapp'), correo: f.get('correo'), acepta: f.get('acepta') === 'on', aceptaContacto: f.get('aceptaContacto') === 'on' };
+  E._alias = datos.alias;
+  const boton = ev.target.querySelector('button[type=submit]');
+  boton.disabled = true;
+  try {
+    const r = await fetch('/api/registro', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(datos) });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error);
+    guardarSesion({ token: d.token, alias: d.alias, quedan: d.quedan });
+    avisarProspecto(datos);
+    const despues = E._despues;
+    E._despues = null;
+    if (despues === 'publicar') {
+      E.fase = 'resultados';
+      guardar();
+      render();
+      return publicarMenu().then(() => pintarPestana());
+    }
+    if (d.quedan <= 0) {
+      E.fase = 'inicio';
+      render();
+      return mostrarSinCupo();
+    }
+    return entender();
+  } catch (e) {
+    document.getElementById('err').innerHTML = `<div class="error-caja">${h(e.message || 'No pudimos registrarte. Intenta de nuevo.')}</div>`;
+    boton.disabled = false;
+  }
+}
+
+/** Copia del registro a Netlify Forms (aviso por correo al dueño del proyecto). Si falla, no pasa nada. */
+function avisarProspecto(d) {
+  const cuerpo = new URLSearchParams({ 'form-name': 'prospecto', alias: d.alias || '', whatsapp: d.whatsapp || '', correo: d.correo || '', novedades: d.aceptaContacto ? 'sí' : 'no' });
+  fetch('/', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: cuerpo }).catch(() => {});
+}
+
+function mostrarSinCupo(msg) {
+  document.getElementById('err').innerHTML = `<div class="error-caja">${h(msg || `Ya armaste tus ${servidor.cocinasMax || 2} cocinas con este contacto. Puedes seguir corrigiéndolas, o usar otro número.`)}
+    <div class="botones" style="margin-top:8px"><button class="btn sec chico" data-a="otro-contacto">Usar otro número</button><button class="btn sec chico" data-a="ir-ejemplos">Ver un ejemplo</button></div></div>`;
 }
 
 // ---------------- 2. Agente trabajando ----------------
+// [texto para la persona, herramienta del agente (se ve en «Por dentro»)]
 const PASOS_ENTENDER = [
-  ['Leyendo tu relato', 'gemini'],
-  ['Estructurando tu negocio', 'registrar_negocio'],
-  ['Calculando costo por porción', 'calcular_costo'],
-  ['Detectando qué falta', 'pedir_datos'],
+  ['Leyendo lo que escribiste', 'gemini'],
+  ['Ordenando tus productos', 'registrar_negocio'],
+  ['Sacando lo que te cuesta cada uno', 'calcular_costo'],
+  ['Viendo qué nos falta saber', 'pedir_datos'],
 ];
 const PASOS_GENERAR = [
-  ['Calculando precios', 'calcular_precios'],
-  ['Escribiendo anuncio y preguntas frecuentes', 'redactar_textos'],
-  ['Armando tu menú público', 'armar_menu_publico'],
-  ['Diseñando tu cartel', 'generar_cartel'],
+  ['Poniendo precios', 'calcular_precios'],
+  ['Escribiendo tus anuncios', 'redactar_textos'],
+  ['Armando tu menú', 'armar_menu_publico'],
+  ['Haciendo tu cartel', 'generar_cartel'],
 ];
 let temporizador;
 function vistaTrabajando(pasos = E._pasos || PASOS_ENTENDER) {
   app.innerHTML = `
-    <h2 style="margin-top:20px">${pasos === PASOS_GENERAR ? 'Preparando tus entregables…' : 'Entendiendo tu cocina…'}</h2>
-    <p class="sub">El agente está usando sus herramientas. Esto tarda unos segundos.</p>
-    <div class="tarjeta"><ul class="pasos-agente">${pasos.map((p, i) => `<li data-i="${i}"><span class="giro" style="visibility:hidden"></span><span>${p[0]} <code class="peq">${p[1]}</code></span></li>`).join('')}</ul></div>`;
+    <h2 style="margin-top:20px">${pasos === PASOS_GENERAR ? 'Preparando tu menú y tu cartel…' : 'Conociendo tu cocina…'}</h2>
+    <p class="sub">Tarda unos segundos.</p>
+    <div class="tarjeta"><ul class="pasos-agente">${pasos.map((p, i) => `<li data-i="${i}"><span class="giro" style="visibility:hidden"></span><span>${p[0]}</span></li>`).join('')}</ul></div>`;
   let i = 0;
   const marcar = () => {
     app.querySelectorAll('.pasos-agente li').forEach((li, k) => {
@@ -252,11 +379,18 @@ async function entender() {
     document.getElementById('err').innerHTML = '<div class="error-caja">Cuéntanos un poco más: qué cocinas, cuándo quieres vender y, si sabes, cuánto te cuesta.</div>';
     return;
   }
+  // Con IA hace falta el registro ligero (los ejemplos fijos no lo piden).
+  if (usaIA() && !sesion?.token) {
+    E.fase = 'registro';
+    guardar();
+    return render();
+  }
   E.fase = 'trabajando';
   E._pasos = PASOS_ENTENDER;
   vistaTrabajando(PASOS_ENTENDER);
   try {
     const r = await llamarAgente({ accion: 'entender', relato });
+    E.publicado = null;
     E.registro = r.registro;
     E.preguntas = r.preguntas || [];
     E.mensaje = r.mensaje || '';
@@ -266,11 +400,29 @@ async function entender() {
     E.sim = { cant: {}, jornadas: null };
     guardar();
   } catch (e) {
-    E.fase = 'inicio';
+    if (e.registro) {
+      // La sesión caducó o no existe: pedir el registro y seguir.
+      guardarSesion(null);
+      E.fase = 'registro';
+      guardar();
+      return render();
+    }
+    if (e.cupo) {
+      E.fase = 'inicio';
+      render();
+      return mostrarSinCupo(e.message);
+    }
+    // La IA no respondió: NO se cambia su historia por un guion. Se queda su texto
+    // y llena su menú a mano en los mismos 4 pasos.
+    E.registro = registroVacio();
+    E.preguntas = [];
+    E.mensaje = `${e.message} Tu texto: «${relato.slice(0, 220)}${relato.length > 220 ? '…' : ''}»`;
+    E.acciones = { entender: null, generar: null };
+    E.paso = 0;
+    E.fase = 'entrevista';
+    E.publicado = null;
+    guardar();
     render();
-    document.getElementById('err').innerHTML = `<div class="error-caja">${h(e.message)}${
-      e.puedeEjemplo ? `<br><button class="btn sec chico" style="margin-top:8px" data-a="usar-ejemplo">Seguir en modo de ejemplo</button>` : ''
-    }</div>`;
     return;
   } finally {
     clearInterval(temporizador);
@@ -285,20 +437,25 @@ async function generar() {
   E._pasos = PASOS_GENERAR;
   vistaTrabajando(PASOS_GENERAR);
   try {
-    const r = await llamarAgente({ accion: 'generar', registro: E.registro });
+    let r;
+    try {
+      r = await llamarAgente({ accion: 'generar', registro: E.registro });
+    } catch (e) {
+      // Si la IA falla al escribir los anuncios, usamos textos sencillos hechos con SUS datos
+      // (mismas herramientas y cuentas). Aquí no se inventa nada: el registro ya lo aprobó ella.
+      if (e.registro || !usaIA()) throw e;
+      r = await llamarAgente({ accion: 'generar', registro: E.registro }, { forzarEjemplo: true });
+      r.mensaje = 'Listo. Te escribimos textos sencillos; puedes cambiarlos cuando quieras.';
+    }
     E.registro = r.registro;
     E.acciones.generar = { modo: r.modo, modelo: r.modelo, tokens: r.tokens, lista: r.acciones, intentos: r.intentos, mensaje: r.mensaje };
     E.fase = 'resultados';
     E.pestana = 'menu';
     guardar();
+    await publicarMenu({ silencioso: true });
   } catch (e) {
     E.fase = 'entrevista';
     render();
-    if (e.puedeEjemplo && confirm(`${e.message}\n\n¿Generar en modo de ejemplo? (las herramientas y cálculos son los mismos; solo el texto lo escribe un guion)`)) {
-      E.usarIA = false;
-      pintarPastilla();
-      return generar();
-    }
     toast(e.message);
     return;
   } finally {
@@ -322,7 +479,7 @@ function vistaEntrevista() {
   const preguntas = E.preguntas.filter((q) => etapaDeCampo(q.campo) === paso);
   const burbuja =
     paso === 0 && E.mensaje
-      ? `<div class="burbuja"><span class="quien">✦ Tu asistente</span>${h(E.mensaje)}${preguntasHtml(E.preguntas)}</div>`
+      ? `<div class="burbuja"><span class="quien">✦ Tu ayudante</span>${h(E.mensaje)}${preguntasHtml(E.preguntas)}</div>`
       : preguntas.length
         ? `<div class="burbuja"><span class="quien">✦ Me falta saber</span>${preguntasHtml(preguntas)}</div>`
         : '';
@@ -337,7 +494,7 @@ function vistaEntrevista() {
     <h2>${ETAPAS[paso]}</h2>
     ${burbuja}
     ${cuerpo}
-    <p class="peq">Revisa lo que entendió el agente y cambia lo que quieras. <button class="btn-txt" data-a="ver-log">Ver qué hizo el agente</button></p>`;
+    <p class="peq">Revisa y cambia lo que quieras.${E.acciones.entender ? ' <button class="btn-txt" data-a="ver-log">¿Cómo funciona por dentro?</button>' : ''}</p>`;
   pintarPieEntrevista();
   actualizarDerivados();
 }
@@ -367,7 +524,7 @@ const campo = (ruta, etiqueta, { tipo = 'text', ayuda = '', ph = '', falta = fal
 function pasoNegocio(r) {
   return `<div class="tarjeta">
     ${campo('negocio.nombre', 'Nombre de tu negocio', { ph: 'Ej. Patio Burger', falta: true, max: 50 })}
-    ${campo('negocio.lema', 'Frase corta (opcional)', { ph: 'Ej. Receta de la abuela', max: 80, ayuda: 'Si la dejas vacía, el agente te propone una.' })}
+    ${campo('negocio.lema', 'Frase corta (opcional)', { ph: 'Ej. Receta de la abuela', max: 80, ayuda: 'Si la dejas vacía, te proponemos una.' })}
     ${campo('negocio.zona', 'Colonia o ciudad', { ph: 'Ej. Centro, Mérida', max: 60, ayuda: '🔒 No pongas tu calle ni número: tu domicilio no se publica.' })}
   </div>`;
 }
@@ -435,7 +592,7 @@ function pasoCuando(r) {
   <div class="tarjeta">
     <h3>¿Cómo te piden?</h3>
     <label class="campo"><span>Canal</span><select data-p="pedido.canal" data-t="s">${Object.entries(NOMBRE_CANAL).map(([k, v]) => `<option value="${k}" ${r.pedido.canal === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
-    ${campo('pedido.contacto', 'Número o usuario', { tipo: 'tel', ph: 'Ej. 999 000 0000', falta: true, max: 60, ayuda: 'Para la demo usa un número de ejemplo. Aparece en tu menú y cartel.' })}
+    ${campo('pedido.contacto', 'Número o usuario', { tipo: 'tel', ph: 'Ej. 999 000 0000', falta: true, max: 60, ayuda: 'Aquí te escriben tus clientes. Aparece en tu menú y cartel.' })}
     ${campo('pedido.anticipacion', 'Reglas para pedir (opcional)', { ph: 'Ej. Pide con 1 día de anticipación', max: 80 })}
     <label class="campo"><span>Formas de pago</span><div class="chips">${PAGOS.map((p) => `<button class="chip" data-a="pago" data-v="${p}" aria-pressed="${r.pedido.pagos.includes(p)}">${p}</button>`).join('')}</div></label>
   </div>`;
@@ -549,13 +706,13 @@ function actualizarDerivados() {
 
 // ---------------- 4. Resultados ----------------
 const PESTANAS = [
-  ['menu', '📱 Menú'],
+  ['menu', '📲 Compartir'],
   ['cartel', '🖼️ Cartel'],
   ['ficha', '🔒 Costos'],
   ['sim', '📈 Simulador'],
   ['pedidos', '🧾 Pedidos'],
   ['publicar', '📣 Publicar'],
-  ['agente', '✦ Agente'],
+  ['agente', '⚙️ Por dentro'],
 ];
 
 function vistaResultados() {
@@ -575,6 +732,9 @@ function pintarPestana() {
   if (E.pestana === 'cartel') dibujarCartel(document.getElementById('lienzo'), specCartel(menu, E.registro.cartel));
   if (E.pestana === 'ficha' || E.pestana === 'sim') actualizarDerivados();
   if (E.pestana === 'sim') recalcularSim();
+  if (E.pestana === 'menu' && sesion && E.publicado && E.publicado.firma !== JSON.stringify(menu)) {
+    publicarMenu({ silencioso: true }).then((p) => p && E.pestana === 'menu' && pintarPestana());
+  }
 }
 
 function actualizarResultadosVivos() {
@@ -582,21 +742,42 @@ function actualizarResultadosVivos() {
   guardar();
 }
 
+// Compartir es el final natural: WhatsApp → imagen del menú → PDF → QR.
 function tabMenu(menu) {
   const enlace = enlaceMenu(menu);
+  const corto = enlace.includes('/m/');
+  const textoWA = `Mira el menú de ${menu.nombre} y haz tu pedido aquí 👇\n${enlace}`;
   return `<div class="tarjeta">
-    <h3>Tu menú con enlace para compartir</h3>
-    <p class="peq">Abre en cualquier celular, sin cuenta y sin instalar nada. No muestra tus costos ni tu domicilio.</p>
-    <div class="enlace"><input type="text" readonly value="${h(enlace)}" id="enlace"><button class="btn verde chico" data-a="copiar-enlace">Copiar</button></div>
-    <div class="botones"><a class="btn prim chico" href="${h(enlace)}" target="_blank" rel="noopener">Abrir mi menú ↗</a>${navigator.share ? '<button class="btn sec chico" data-a="compartir-enlace">Compartir…</button>' : ''}</div>
+    <h3>Comparte tu menú</h3>
+    <div class="compartir">
+      <a class="btn verde grande" href="https://wa.me/?text=${encodeURIComponent(textoWA)}" target="_blank" rel="noopener">💬 Mandar por WhatsApp</a>
+      <button class="btn sec" data-a="imagen-menu">🖼️ Guardar imagen</button>
+      <button class="btn sec" data-a="pdf-menu">🖨️ Imprimir o PDF</button>
+      <button class="btn sec" data-a="ver-qr">🔳 Código QR</button>
+    </div>
+    <div class="enlace" style="margin-top:12px"><input type="text" readonly value="${h(enlace)}" id="enlace"><button class="btn verde chico" data-a="copiar-enlace">Copiar</button></div>
+    ${
+      corto
+        ? '<p class="peq">Tu enlace corto ya está listo. Si cambias precios, se actualiza solo.</p>'
+        : sesion
+          ? '<p class="peq"><button class="btn-txt" data-a="enlace-corto">Crear mi enlace corto</button></p>'
+          : '<p class="peq">¿Quieres un enlace corto con tu nombre? <button class="btn-txt" data-a="enlace-corto">Pídelo gratis</button></p>'
+    }
+    <div id="hoja-qr"></div>
   </div>
+  <p class="peq">Así lo ven tus clientes (no muestra tus costos ni tu domicilio):</p>
   <iframe class="vista-menu" src="${h(enlace)}" title="Vista previa del menú"></iframe>`;
+}
+
+function imagenMenu() {
+  const menu = menuActual();
+  return dibujarImagenMenu(document.createElement('canvas'), menu, enlaceMenu(menu));
 }
 
 function tabCartel(menu) {
   const texto = textoCompartir(menu, E.registro.textos, enlaceMenu(menu));
   return `<div class="tarjeta">
-    <h3>Cartel cuadrado para WhatsApp e Instagram</h3>
+    <h3>Cartel para anunciar en tu Estado, Instagram o Facebook</h3>
     <canvas class="cartel" id="lienzo" width="1080" height="1080"></canvas>
     <div class="segmento" style="margin-top:12px" role="group">${['calido', 'fresco', 'noche'].map((s) => `<button data-a="estilo" data-v="${s}" aria-pressed="${E.registro.cartel.estilo === s}">${{ calido: 'Cálido', fresco: 'Fresco', noche: 'Noche' }[s]}</button>`).join('')}</div>
     <label class="campo"><span>Frase grande</span><input type="text" maxlength="32" data-p="cartel.titular" data-t="s" value="${val(E.registro.cartel.titular)}" id="titular"></label>
@@ -770,7 +951,7 @@ function tabAgente() {
     !d
       ? ''
       : `<div class="tarjeta"><h3>${titulo}</h3>
-        <p class="peq">Motor: <b>${d.modo === 'gemini' ? 'Gemini · ' + h(d.modelo) : 'Modo de ejemplo (guion fijo en lugar del modelo)'}</b>${d.tokens ? ` · ${d.tokens} tokens` : ''} · ${d.lista.length} llamadas a herramientas${
+        <p class="peq">Motor: <b>${d.modo === 'gemini' ? 'Gemini · ' + h(d.modelo) : 'Ejemplo fijo (un guion en lugar del modelo; mismas herramientas)'}</b>${d.tokens ? ` · ${d.tokens} tokens` : ''} · ${d.lista.length} llamadas a herramientas${
           d.intentos?.some((x) => !x.ok) ? `<br>Respaldo: ${d.intentos.map((x) => `${h(x.modelo)} ${x.ok ? '✓' : x.status}`).join(' → ')}` : ''
         }</p>
         <ul class="log">${d.lista
@@ -779,7 +960,8 @@ function tabAgente() {
           <code>→ ${h(a.entrada)}</code><code>← ${h(a.salida)}</code></li>`,
           )
           .join('')}</ul></div>`;
-  return `<div class="burbuja"><span class="quien">Cómo trabajó el agente</span>El modelo convierte tu relato en datos, decide qué herramienta usar y vuelve a intentar si el servidor rechaza algo. Las cuentas las hace el código, no la IA, y todo sale de un mismo registro validado.</div>
+  if (!E.acciones.entender && !E.acciones.generar) return '<div class="burbuja">Esta cocina se llenó a mano: no hay registro del asistente.</div>';
+  return `<div class="burbuja"><span class="quien">Cómo funciona por dentro</span>Un agente de IA (Gemini) convierte el relato en datos, decide qué herramienta usar y vuelve a intentar si el servidor rechaza algo. Las cuentas las hace el código, no la IA, y todo sale de un mismo registro validado. Abajo está cada llamada a herramienta.</div>
     ${bloque('1 · Entender tu relato', E.acciones.entender)}
     ${bloque('2 · Generar tus entregables', E.acciones.generar)}`;
 }
@@ -823,26 +1005,67 @@ document.addEventListener('click', async (ev) => {
   if (!el) return;
   const a = el.dataset.a;
   const r = E.registro;
-  if (a !== 'toggle-ia') ev.preventDefault();
+  if (el.tagName !== 'INPUT') ev.preventDefault();
   switch (a) {
-    case 'toggle-ia':
-      E.usarIA = el.checked;
-      guardar();
-      return pintarPastilla();
     case 'ejemplo': {
+      // Un ejemplo fijo: no pide registro ni gasta IA. Se ve completo en segundos.
       const e = EJEMPLOS.find((x) => x.id === el.dataset.id);
-      E.relato = e.relato;
-      document.getElementById('relato').value = e.relato;
-      document.getElementById('cuenta').textContent = e.relato.length;
-      return guardar();
+      E = { ...inicial(), relato: e.relato, ejemplo: true };
+      return entender();
     }
     case 'entender':
+      E.ejemplo = false;
       return entender();
-    case 'usar-ejemplo':
-      E.usarIA = false;
+    case 'ir-ejemplos':
+      E.fase = 'inicio';
+      E._despues = null;
       guardar();
-      pintarPastilla();
-      return entender();
+      render();
+      return document.querySelector('.tarjeta.suave')?.scrollIntoView({ behavior: 'smooth' });
+    case 'otro-contacto':
+      guardarSesion(null);
+      E.fase = 'registro';
+      break;
+    case 'enlace-corto':
+      if (!sesion) {
+        E._despues = 'publicar';
+        E.fase = 'registro';
+        break;
+      }
+      await publicarMenu();
+      return pintarPestana();
+    case 'imagen-menu': {
+      const c = imagenMenu();
+      return c.toBlob(async (b) => {
+        const f = new File([b], `menu-${slugArchivo(r.negocio.nombre)}.png`, { type: 'image/png' });
+        if (navigator.canShare?.({ files: [f] })) await navigator.share({ files: [f] }).catch(() => descargar(f.name, b));
+        else descargar(f.name, b);
+      }, 'image/png');
+    }
+    case 'pdf-menu': {
+      const url = imagenMenu().toDataURL('image/png');
+      const w = window.open('', '_blank');
+      if (!w) return toast('Permite ventanas emergentes para imprimir');
+      w.document.write(`<!doctype html><title>Menú · ${h(r.negocio.nombre)}</title><style>@page{margin:10mm}body{margin:0;text-align:center}img{max-width:100%;max-height:96vh}</style><img src="${url}" onload="setTimeout(()=>print(),200)">`);
+      w.document.close();
+      return;
+    }
+    case 'ver-qr': {
+      const enlace = enlaceMenu();
+      const c = canvasQR(enlace, 720);
+      const caja = document.getElementById('hoja-qr');
+      if (!c) {
+        caja.innerHTML = '<div class="error-caja">El enlace largo no cabe en un código QR. Crea tu enlace corto y vuelve a intentar.</div>';
+        return;
+      }
+      c.className = 'qr';
+      caja.innerHTML = '<p class="peq">Imprímelo y pégalo donde te vean. Al escanearlo abren tu menú.</p>';
+      caja.appendChild(c);
+      caja.insertAdjacentHTML('beforeend', '<div class="botones"><button class="btn sec chico" data-a="bajar-qr">⬇ Descargar QR</button></div>');
+      return;
+    }
+    case 'bajar-qr':
+      return document.querySelector('#hoja-qr canvas').toBlob((b) => descargar(`qr-${slugArchivo(r.negocio.nombre)}.png`, b), 'image/png');
     case 'continuar':
       E.fase = E.acciones.generar ? 'resultados' : 'entrevista';
       return render();
@@ -915,7 +1138,6 @@ document.addEventListener('click', async (ev) => {
     case 'nuevo':
       if (!confirm('¿Empezar otra cocina? Se borrará este borrador de este dispositivo.')) return;
       E = inicial();
-      E.usarIA = servidor.gemini;
       break;
     case 'estilo':
       r.cartel.estilo = el.dataset.v;
@@ -928,8 +1150,7 @@ document.addEventListener('click', async (ev) => {
       return copiar(document.getElementById('texto-compartir').textContent);
     case 'copiar':
       return copiar(el.dataset.txt || '');
-    case 'compartir-enlace':
-      return navigator.share({ title: r.negocio.nombre, text: `Mira el menú de ${r.negocio.nombre}`, url: enlaceMenu() }).catch(() => {});
+
     case 'bajar-cartel':
       return document.getElementById('lienzo').toBlob((b) => descargar(`cartel-${slugArchivo(r.negocio.nombre)}.png`, b), 'image/png');
     case 'compartir-cartel':

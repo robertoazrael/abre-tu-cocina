@@ -14,5 +14,9 @@
   "engines": {
     "node": ">=20"
   },
-  "license": "MIT"
+  "license": "MIT",
+  "dependencies": {
+    "@netlify/blobs": "^11.1.13",
+    "qrcode-generator": "^2.0.4"
+  }
 }

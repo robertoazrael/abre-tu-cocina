@@ -225,16 +225,22 @@ export function menuPublico(reg) {
       emoji: p.emoji,
       unidad: p.unidad,
       precio: a.precioVenta,
+      categoria: '',
+      disponible: true,
+      opciones: [],
     });
   }
   return {
     menu: {
-      v: 1,
+      formato: FORMATO_MENU,
+      v: 2,
+      moneda: 'MXN',
       nombre: reg.negocio.nombre,
       lema: reg.negocio.lema,
       zona: reg.negocio.zona,
       cuando: textoCuando(reg),
       tipo: reg.horario.tipo,
+      horario: { ...reg.horario },
       entrega: textoEntrega(reg),
       recoger: reg.entrega.recoger,
       domicilio: reg.entrega.domicilio,
@@ -250,6 +256,78 @@ export function menuPublico(reg) {
     },
     omitidos,
   };
+}
+
+// --- Formato JSON del menú público ---
+// Es el "contrato" que leerá cualquier otra herramienta (por ejemplo, un asistente que atienda
+// pedidos por WhatsApp). Está documentado en docs/menu-json.md. Reglas:
+//  - Solo campos públicos: nunca costos, ingredientes con precio, margen ni domicilio.
+//  - Campos flexibles (categoria, opciones) para negocios distintos: pozole por litro, tamales
+//    por pieza, aguas por vaso, hamburguesas con extras…
+//  - sanitizarMenu() reconstruye el objeto campo por campo: lo que no está en la lista se descarta.
+
+export const FORMATO_MENU = 'abre-tu-cocina/menu';
+export const MAX_PRODUCTOS_MENU = 30;
+
+function lista(v, max, fn) {
+  return (Array.isArray(v) ? v : []).slice(0, max).map(fn).filter(Boolean);
+}
+
+export function sanitizarMenu(raw) {
+  const m = raw && typeof raw === 'object' ? raw : {};
+  const productos = lista(m.productos, MAX_PRODUCTOS_MENU, (p, i) => {
+    const precio = numero(p?.precio, { min: 0.5, max: 50000 });
+    const nombre = texto(p?.nombre, 60);
+    if (!nombre || precio === null) return null;
+    return {
+      id: slug(p?.id || nombre, i),
+      nombre,
+      descripcion: texto(p?.descripcion, 160),
+      emoji: soloEmoji(p?.emoji),
+      unidad: texto(p?.unidad, 20) || 'pieza',
+      precio,
+      categoria: texto(p?.categoria, 40),
+      disponible: p?.disponible !== false,
+      opciones: lista(p?.opciones, 10, (o) => {
+        const n = texto(o?.nombre, 40);
+        return n ? { nombre: n, precioExtra: numero(o?.precioExtra, { max: 5000 }) ?? 0 } : null;
+      }),
+    };
+  });
+  const h = m.horario || {};
+  return {
+    formato: FORMATO_MENU,
+    v: 2,
+    moneda: 'MXN',
+    nombre: texto(m.nombre, 50),
+    lema: texto(m.lema, 80),
+    zona: texto(m.zona, 60),
+    cuando: texto(m.cuando, 160),
+    tipo: m.tipo === 'temporada' ? 'temporada' : 'semanal',
+    horario: {
+      tipo: h.tipo === 'temporada' ? 'temporada' : 'semanal',
+      dias: lista(h.dias, 7, normalizarDia),
+      horas: texto(h.horas, 60),
+      fecha: texto(h.fecha, 60),
+      apartarHasta: texto(h.apartarHasta, 60),
+    },
+    entrega: texto(m.entrega, 120),
+    recoger: m.recoger !== false,
+    domicilio: m.domicilio === true,
+    costoEnvio: numero(m.costoEnvio, { max: 1000 }),
+    notaEntrega: texto(m.notaEntrega, 100),
+    canal: CANALES.includes(m.canal) ? m.canal : 'whatsapp',
+    contacto: texto(m.contacto, 60),
+    anticipacion: texto(m.anticipacion, 80),
+    pagos: lista(m.pagos, 3, (x) => (PAGOS.includes(x) ? x : null)),
+    productos,
+    faq: lista(m.faq, 5, (q) => (q?.p && q?.r ? { p: texto(q.p, 90), r: texto(q.r, 200) } : null)),
+    estilo: ESTILOS_CARTEL.includes(m.estilo) ? m.estilo : 'calido',
+  };
+}
+
+export function slugNegocio(nombre) {
+  return slug(nombre, 0).slice(0, 40) || 'mi-cocina';
 }
 
 // --- Enlace autocontenido: el menú público viaja en el #hash (abre en incógnito, sin servidor) ---

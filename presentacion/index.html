@@ -175,10 +175,10 @@ recargo sobre costo: precio = costo × (1 + recargo)</pre>
           <tr><th>Modelo de IA</th><td>Google Gemini (<code>gemini-flash-lite-latest</code>, con modelos de respaldo), con llamadas a herramientas</td></tr>
           <tr><th>Construido por</th><td>Claude Opus 5.5 (Anthropic) en Claude Code, con la dirección de Roberto Medina</td></tr>
           <tr><th>Tiempo</th><td>Primera versión completa en unos 25 minutos desde que el agente leyó el encargo; publicada en unos 40</td></tr>
-          <tr><th>Código</th><td>Unas 3,200 líneas, más 23 pruebas automáticas (<code>node:test</code>)</td></tr>
+          <tr><th>Código</th><td>Unas 4,000 líneas, más 30 pruebas automáticas (<code>node:test</code>)</td></tr>
           <tr><th>Dependencias</th><td>Ninguna</td></tr>
           <tr><th>Privacidad</th><td>El menú viaja en el enlace (sin base de datos); los costos y el domicilio nunca se publican; las comandas se quedan en el teléfono</td></tr>
-          <tr><th>Límites de la demo</th><td>Código de acceso para la IA real, límite por IP y tope de uso; sin código funciona en «modo de ejemplo» etiquetado</td></tr>
+          <tr><th>Acceso a la IA</th><td>Registro ligero (apodo + WhatsApp o correo), 2 cocinas por contacto, límite por IP y tope de uso. Los ejemplos no piden nada</td></tr>
           <tr><th>Licencia</th><td>MIT · datos de ejemplo ficticios</td></tr>
           <tr><th>Documentación</th><td><a href="https://github.com/robertoazrael/abre-tu-cocina#readme">README</a> · <a href="https://github.com/robertoazrael/abre-tu-cocina/blob/main/docs/arquitectura.md">Arquitectura para estudiantes</a> · <a href="https://github.com/robertoazrael/abre-tu-cocina/blob/main/docs/como-se-construyo.md">Cómo se construyó</a></td></tr>
         </table>
@@ -200,7 +200,8 @@ recargo sobre costo: precio = costo × (1 + recargo)</pre>
         <details><summary>¿La IA decide mis precios?</summary><p>No. Las cuentas las hace el código con tus costos y el margen que tú eliges, y siempre puedes poner tu propio precio. Si falta un dato, la app te lo dice en lugar de inventarlo.</p></details>
         <details><summary>¿Se publica mi dirección o cuánto gano?</summary><p>No. El menú compartido solo lleva productos, precios, horarios y cómo pedir. Tus costos y tu domicilio nunca salen de tu teléfono.</p></details>
         <details><summary>¿Dónde se guardan los pedidos?</summary><p>En tu propio celular, dentro del panel de comandas. Puedes imprimirlos, guardarlos en PDF o exportarlos a Excel. Si prefieres, la app te explica cómo hacerlo con Google Forms.</p></details>
-        <details><summary>¿Qué es el «modo de ejemplo»?</summary><p>Si la IA no está disponible, un guion fijo sustituye al modelo para que puedas probar el flujo completo. Las cuentas y validaciones son las mismas, y la app siempre te avisa cuando está en este modo.</p></details>
+        <details><summary>¿Por qué piden mi WhatsApp o correo?</summary><p>Usar la IA cuesta centavos por cocina. En lugar de cobrar, pedimos cómo te dicen y un contacto; así podemos avisarte de herramientas nuevas, como un asistente que conteste tu WhatsApp mientras cocinas. No pedimos tu nombre completo, tus costos se quedan en tu celular y los ejemplos no piden nada.</p></details>
+        <details><summary>¿Puedo ver un ejemplo sin registrarme?</summary><p>Sí. Los botones de ejemplo (hamburguesas, pozole, tamales) muestran el flujo completo con un guion fijo en lugar del modelo. Las cuentas y validaciones son las mismas.</p></details>
         <details><summary>¿Puedo estudiar o modificar el código?</summary><p>Sí. Es código abierto (MIT), está comentado y tiene documentación en español pensada para estudiantes, incluida una guía de buenas prácticas para pedirle un sistema a un agente de IA.</p></details>
       </div>
     </section>

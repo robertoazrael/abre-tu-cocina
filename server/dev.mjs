@@ -1,4 +1,4 @@
-// Servidor local sin dependencias: sirve /public y /api/agente. Uso: npm run dev
+// Servidor local: sirve /public, /api/* y /m/* (igual que en Netlify). Uso: npm run dev
 import { createServer } from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
 import { extname, join, normalize } from 'node:path';
@@ -10,6 +10,7 @@ const PUERTO = Number(process.env.PORT || 8788);
 const TIPOS = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
@@ -19,13 +20,16 @@ const TIPOS = {
 
 createServer(async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host}`);
-  if (url.pathname === '/api/agente') {
+  if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/m/')) {
     const cuerpo = req.method === 'POST' ? await new Promise((ok) => {
       const partes = [];
       req.on('data', (c) => partes.push(c));
       req.on('end', () => ok(Buffer.concat(partes)));
     }) : undefined;
-    const r = await manejar(new Request(url, { method: req.method, headers: req.headers, body: cuerpo }), { ip: req.socket.remoteAddress });
+    const r = await manejar(new Request(url, { method: req.method, headers: req.headers, body: cuerpo }), {
+      ip: req.socket.remoteAddress,
+      plantilla: () => readFile(join(raiz, 'menu.html'), 'utf8'),
+    });
     res.writeHead(r.status, Object.fromEntries(r.headers));
     res.end(await r.text());
     return;

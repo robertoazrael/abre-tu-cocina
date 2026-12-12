@@ -25,12 +25,12 @@ Las cuentas las hace el código, no la IA. Los tres entregables salen del mismo 
 
 - Repo: https://github.com/robertoazrael/abre-tu-cocina
 - Sitio: https://abre-tu-cocina.netlify.app (sin código usa el **modo de ejemplo**)
-- Enlace con IA real para el jurado: `https://abre-tu-cocina.netlify.app/?codigo=<CODIGO_DEMO>` (el código está en las variables de Netlify; no lo subas al repo)
+- El jurado entra como cualquier persona: con «Arma tu menú» y un registro ligero (apodo + WhatsApp o correo; puede usar datos ficticios como 999 000 0000), o con un ejemplo, que no pide nada.
 
 ## Checklist de entrega
 
 - [x] Repo **público** en GitHub, solo con código del evento, datos ficticios y sin `.env`.
-- [x] Sitio en Netlify con `GEMINI_API_KEY` (secreta) y `CODIGO_DEMO`.
+- [x] Sitio en Netlify con `GEMINI_API_KEY` (secreta), registro ligero y enlaces cortos.
 - [ ] Probar en incógnito: el sitio carga, el enlace del menú abre y el pedido se arma.
 - [ ] Probar el caso de costo faltante: la BBQ con tocino sale **PARCIAL** y su margen como «no confirmado».
 - [x] Corrida real con Gemini en producción (`gemini-3.5-flash-lite`, unos 4 s por fase).

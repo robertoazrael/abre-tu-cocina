@@ -110,3 +110,17 @@ Puedes copiar esta plantilla para tu propio proyecto:
 ## Entrega
 <Fecha límite, formato, rúbrica, video, README.>
 ```
+
+## Segunda versión: escuchar a quien lo va a usar
+
+Al probar la primera versión, Roberto notó algo que ninguna prueba automática detecta: **él mismo no entendió el «código de demo»**, y eso que pidió la app. Si quien la encargó se confunde, una cocinera de 60 años no va a pasar de ahí. De esa revisión (con ideas de Roberto, una propuesta de ChatGPT y la opinión de Claude) salieron los cambios:
+
+| Antes | Después | Por qué |
+| --- | --- | --- |
+| Código de demo para usar la IA | Registro ligero: «¿Cómo te dicen?» + WhatsApp o correo; 2 cocinas por contacto | Se entiende, da prospectos y paga los centavos de IA |
+| Si la IA fallaba, se ofrecía «modo de ejemplo» con su texto | Se conserva su texto y llena su menú a mano | Nunca cambiar la historia de alguien por un guion sin avisar |
+| «Agente», «IA», «modo de ejemplo» en pantalla | «Arma tu menú», «Comparte», «Por dentro» | La gente que cocina no usa esas palabras |
+| Enlace larguísimo con el menú dentro | Enlace corto `/m/nombre`, imagen del menú, PDF y QR | Nadie comparte un enlace que no puede leer |
+| Menú solo para verse | Menú también en JSON con formato estable | Es el enchufe del futuro asistente de WhatsApp |
+
+**Lección para quien pide sistemas a un agente:** pruébalo tú como si fueras la usuaria final antes de pedir más funciones. El agente cumple el encargo al pie de la letra («limita la exposición del endpoint»); traducir eso a algo que entienda una persona sin experiencia técnica es una decisión de producto que conviene revisar con ojos humanos.
