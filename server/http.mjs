@@ -105,7 +105,8 @@ export async function manejar(req, { ip = 'local', plantilla } = {}) {
     }
 
     // ---------- Resumen anónimo ----------
-    if (ruta === '/api/resumen' && req.method === 'GET') return json(200, await resumen());
+    // CORS abierto: lo lee la página del proyecto (proyecto.abretucocina.com). No trae contactos.
+    if (ruta === '/api/resumen' && req.method === 'GET') return json(200, await resumen(), { 'access-control-allow-origin': '*', 'cache-control': 'no-store' });
 
     // ---------- Prospectos (solo el dueño del proyecto) ----------
     if (ruta === '/api/prospectos') {

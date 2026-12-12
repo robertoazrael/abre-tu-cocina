@@ -96,7 +96,7 @@
   </head>
   <body>
     <div class="toldo" aria-hidden="true"></div>
-    <nav><div class="in"><b>🍲 Abre tu cocina</b><a href="#video">Video</a><a href="#para-quien">Para quién</a><a href="#como">Cómo funciona</a><a href="#sustento">Sustento</a><a href="#agente">El agente</a><a href="#historia">Historia</a><a href="#ficha">Ficha técnica</a><a href="#preguntas">Preguntas</a><a href="#contacto">Contacto</a></div></nav>
+    <nav><div class="in"><b>🍲 Abre tu cocina</b><a href="#video">Video</a><a href="#para-quien">Para quién</a><a href="#como">Cómo funciona</a><a href="#sustento">Sustento</a><a href="#agente">El agente</a><a href="#en-vivo">En vivo</a><a href="#historia">Historia</a><a href="#ficha">Ficha técnica</a><a href="#preguntas">Preguntas</a><a href="#contacto">Contacto</a></div></nav>
 
     <section class="hero">
       <div>
@@ -172,6 +172,36 @@ recargo sobre costo: precio = costo × (1 + recargo)</pre>
         </div>
         <p>Quien cocina no ve nada de esto. Para verlo, abre la app en modo jurado: <a href="https://abretucocina.com/?jurado" target="_blank" rel="noopener">abretucocina.com/?jurado</a>. Aparece la pestaña <b>⚙️ Por dentro</b> con cada llamada, su entrada y su salida.</p>
       </div>
+    </section>
+
+    <section id="en-vivo">
+      <div class="eyebrow">En vivo</div>
+      <h2>Así va el demo</h2>
+      <p class="sub">Cifras reales de abretucocina.com, actualizadas al abrir esta página. Son anónimas: solo el negocio y lo que vende, nunca nombres, teléfonos ni correos. No cuenta las pruebas con ejemplos.</p>
+      <div class="grid" id="vivo-cifras"><div class="card"><h3>…</h3><p>Cargando</p></div></div>
+      <div id="vivo-lista" style="margin-top:14px"></div>
+      <p class="peq" id="vivo-pie" style="color:var(--tinta2);font-size:14px"></p>
+      <script>
+        (function () {
+          var h = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
+          fetch('https://abretucocina.com/api/resumen', { cache: 'no-store' })
+            .then(function (r) { return r.json(); })
+            .then(function (d) {
+              document.getElementById('vivo-cifras').innerHTML = [
+                [d.registros, 'personas registradas'],
+                [d.cocinasConIA, 'cocinas armadas a partir de su relato'],
+                [d.menusPublicados, 'menús publicados con enlace corto'],
+              ].map(function (x) { return '<div class="card" style="text-align:center"><h3 style="font-size:44px;margin:0;color:var(--azul)">' + x[0] + '</h3><p>' + x[1] + '</p></div>'; }).join('');
+              document.getElementById('vivo-lista').innerHTML = d.ultimos.length
+                ? '<div class="grid">' + d.ultimos.slice(0, 12).map(function (x) {
+                    return '<div class="card"><p style="margin:0;font-size:13px;color:var(--tinta2)">' + h(x.cocina) + (x.zona ? ' · ' + h(x.zona) : '') + '</p><h3 style="margin:4px 0">' + h(x.negocio) + '</h3><p style="margin:0">' + x.vende.map(h).join(' · ') + '</p></div>';
+                  }).join('') + '</div>'
+                : '<p>Todavía no hay menús publicados. ¡Puedes ser la primera cocina!</p>';
+              document.getElementById('vivo-pie').textContent = 'Actualizado: ' + new Date(d.generado).toLocaleString('es-MX');
+            })
+            .catch(function () { document.getElementById('vivo-cifras').innerHTML = '<div class="card"><p>No se pudieron cargar las cifras ahora.</p></div>'; });
+        })();
+      </script>
     </section>
 
     <section id="historia">
