@@ -72,7 +72,7 @@ export async function manejar(req, { ip = 'local', plantilla } = {}) {
       }
       if (!menu) return new Response('<!doctype html><meta charset="utf-8"><title>Menú no encontrado</title><p style="font:18px system-ui;padding:30px">Este menú no existe o cambió de nombre. Pide el enlace nuevo a la cocina.</p>', { status: 404, headers: { 'content-type': 'text/html; charset=utf-8' } });
       const base = plantilla ? await plantilla() : await (await fetch(new URL('/menu.html', url))).text();
-      return new Response(htmlMenu(base, menu), { status: 200, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'public, max-age=60' } });
+      return new Response(htmlMenu(base, menu, url.origin), { status: 200, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'public, max-age=60' } });
     }
 
     // ---------- Registro ligero ----------

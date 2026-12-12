@@ -192,10 +192,20 @@ function analisis() {
 function menuActual() {
   return menuPublico(E.registro).menu;
 }
-/** Enlace para pedir: el corto si ya está publicado y al día; si no, el largo (menú dentro del enlace). */
+/** Enlace largo: el menú completo viaja dentro del #hash. Funciona sin servidor, pero no se muestra
+ *  a nadie (espanta). Se usa para la vista previa, el panel de comandas y como respaldo. */
+function enlaceLargo(menu = menuActual()) {
+  return `${location.origin}/menu.html#m=${codificar(menu)}`;
+}
+/** Enlace para pedir: el corto si ya está publicado y al día; si no, el largo. */
 function enlaceMenu(menu = menuActual()) {
   if (E.publicado && E.publicado.firma === JSON.stringify(menu)) return E.publicado.url;
-  return `${location.origin}/menu.html#m=${codificar(menu)}`;
+  return enlaceLargo(menu);
+}
+/** Enlace para poner en textos que la persona copia: solo el corto. */
+function enlaceTexto(menu = menuActual()) {
+  const e = enlaceMenu(menu);
+  return e.includes('/m/') ? e : '(aquí va tu enlace: créalo en «Compartir»)';
 }
 function bloqueosGenerar() {
   const b = [];
@@ -309,6 +319,7 @@ async function registrarme(ev) {
     E._despues = null;
     if (despues === 'publicar') {
       E.fase = 'resultados';
+      E.pestana = 'menu';
       guardar();
       render();
       return publicarMenu().then(() => pintarPestana());
@@ -495,7 +506,7 @@ function vistaEntrevista() {
     <h2>${ETAPAS[paso]}</h2>
     ${burbuja}
     ${cuerpo}
-    <p class="peq">Revisa y cambia lo que quieras.${E.acciones.entender ? ' <button class="btn-txt" data-a="ver-log">¿Cómo funciona por dentro?</button>' : ''}</p>`;
+    <p class="peq">Revisa y cambia lo que quieras.${JURADO && E.acciones.entender ? ' <button class="btn-txt" data-a="ver-log">⚙️ Por dentro (jurado)</button>' : ''}</p>`;
   pintarPieEntrevista();
   actualizarDerivados();
 }
@@ -706,7 +717,13 @@ function actualizarDerivados() {
 }
 
 // ---------------- 4. Resultados ----------------
-const PESTANAS = [
+// La pestaña «Por dentro» (registro técnico del agente) solo aparece con ?jurado en la dirección:
+// es para quien evalúa o estudia el proyecto, no para quien cocina.
+const JURADO = (() => {
+  if (new URLSearchParams(location.search).has('jurado')) sessionStorage.setItem('atc-jurado', '1');
+  return sessionStorage.getItem('atc-jurado') === '1';
+})();
+const PESTANAS_TODAS = [
   ['menu', '📲 Compartir'],
   ['cartel', '🖼️ Cartel'],
   ['ficha', '🔒 Costos'],
@@ -715,8 +732,10 @@ const PESTANAS = [
   ['publicar', '📣 Publicar'],
   ['agente', '⚙️ Por dentro'],
 ];
+const PESTANAS = PESTANAS_TODAS.filter(([k]) => k !== 'agente' || JURADO);
 
 function vistaResultados() {
+  if (!PESTANAS.some(([k]) => k === E.pestana)) E.pestana = 'menu';
   app.innerHTML = `
     <div class="exito"><h2>¡${h(E.registro.negocio.nombre)} ya puede vender!</h2><p>${h(E.acciones.generar?.mensaje || 'Tu menú, tu cartel y tu ficha de costos salen del mismo registro: mismos precios y horarios.')}</p></div>
     <nav class="pestanas" role="tablist">${PESTANAS.map(([k, t]) => `<button role="tab" data-a="pestana" data-v="${k}" aria-selected="${E.pestana === k}">${t}</button>`).join('')}</nav>
@@ -744,25 +763,28 @@ function actualizarResultadosVivos() {
 }
 
 // Compartir es el final natural: WhatsApp → imagen del menú → PDF → QR.
+// Nunca se muestra ni se manda el enlace largo (el que lleva todo el menú dentro): espanta.
+// Sin enlace corto, WhatsApp, QR y copiar piden primero crear el enlace (registro ligero).
 function tabMenu(menu) {
   const enlace = enlaceMenu(menu);
   const corto = enlace.includes('/m/');
-  const textoWA = `Mira el menú de ${menu.nombre} y haz tu pedido aquí 👇\n${enlace}`;
+  const textoWA = `Mira el menú de ${menu.nombre} y haz tu pedido aquí:\n${enlace}`;
+  const botonWA = corto
+    ? `<a class="btn verde grande" href="https://wa.me/?text=${encodeURIComponent(textoWA)}" target="_blank" rel="noopener">💬 Mandar por WhatsApp</a>`
+    : `<button class="btn verde grande" data-a="enlace-corto">💬 Mandar por WhatsApp</button>`;
   return `<div class="tarjeta">
     <div class="cab-compartir"><img src="/img/compartir-moviles.png" alt="" width="84" height="85"><div><h3>Comparte tu menú</h3><p class="peq">Mándalo, guárdalo o imprímelo. Tus clientes piden desde ahí.</p></div></div>
     <div class="compartir">
-      <a class="btn verde grande" href="https://wa.me/?text=${encodeURIComponent(textoWA)}" target="_blank" rel="noopener">💬 Mandar por WhatsApp</a>
+      ${botonWA}
       <button class="btn sec" data-a="imagen-menu">🖼️ Guardar imagen</button>
       <button class="btn sec" data-a="pdf-menu">🖨️ Imprimir o PDF</button>
-      <button class="btn sec" data-a="ver-qr">🔳 Código QR</button>
+      <button class="btn sec" data-a="${corto ? 'ver-qr' : 'enlace-corto'}">🔳 Código QR</button>
     </div>
-    <div class="enlace" style="margin-top:12px"><input type="text" readonly value="${h(enlace)}" id="enlace"><button class="btn verde chico" data-a="copiar-enlace">Copiar</button></div>
     ${
       corto
-        ? '<p class="peq">Tu enlace corto ya está listo. Si cambias precios, se actualiza solo.</p>'
-        : sesion
-          ? '<p class="peq"><button class="btn-txt" data-a="enlace-corto">Crear mi enlace corto</button></p>'
-          : '<p class="peq">¿Quieres un enlace corto con tu nombre? <button class="btn-txt" data-a="enlace-corto">Pídelo gratis</button></p>'
+        ? `<div class="enlace" style="margin-top:12px"><input type="text" readonly value="${h(enlace)}" id="enlace"><button class="btn verde chico" data-a="copiar-enlace">Copiar</button></div>
+           <p class="peq">Si cambias precios, tu menú se actualiza solo en este mismo enlace.</p>`
+        : `<p class="peq" style="margin-top:12px">${sesion ? 'Toca «Mandar por WhatsApp» y creamos tu enlace.' : 'Para mandarlo te damos un enlace corto con tu nombre, gratis. Solo te pediremos cómo te dicen y tu WhatsApp o correo.'}</p>`
     }
     <div id="hoja-qr"></div>
   </div>
@@ -776,7 +798,7 @@ function imagenMenu() {
 }
 
 function tabCartel(menu) {
-  const texto = textoCompartir(menu, E.registro.textos, enlaceMenu(menu));
+  const texto = textoCompartir(menu, E.registro.textos, enlaceTexto(menu));
   return `<div class="tarjeta">
     <h3>Cartel para anunciar en tu Estado, Instagram o Facebook</h3>
     <canvas class="cartel" id="lienzo" width="1080" height="1080"></canvas>
@@ -836,7 +858,8 @@ function recalcularSim() {
 }
 
 function tabPedidos(menu) {
-  const enlace = enlaceMenu(menu);
+  // Estos botones abren vistas internas del menú (#...&v=pedido / &v=cocina): van con el enlace largo.
+  const enlace = enlaceLargo(menu);
   const campos = [
     'Nombre (respuesta corta)',
     'WhatsApp para confirmar (respuesta corta)',
@@ -885,7 +908,7 @@ const TEMPORADAS = [
 ];
 
 function tabPublicar(menu) {
-  const enlace = enlaceMenu(menu);
+  const enlace = enlaceTexto(menu);
   const t = E.registro.textos;
   const bienvenida = `¡Hola! Gracias por escribir a ${menu.nombre} 😊 Aquí está nuestro menú: ${enlace}\nDime qué se te antoja y a qué hora, y te lo aparto.`;
   const bio = `${menu.productos.map((p) => p.emoji).join('')} ${menu.nombre}${menu.lema ? ' · ' + menu.lema : ''}\n📅 ${menu.cuando}\n📲 Pedidos 👇`;
@@ -998,7 +1021,7 @@ function redibujarCartel() {
   const menu = menuActual();
   dibujarCartel(document.getElementById('lienzo'), specCartel(menu, E.registro.cartel));
   const t = document.getElementById('texto-compartir');
-  if (t) t.textContent = textoCompartir(menu, E.registro.textos, enlaceMenu(menu));
+  if (t) t.textContent = textoCompartir(menu, E.registro.textos, enlaceTexto(menu));
 }
 
 document.addEventListener('click', async (ev) => {
@@ -1033,7 +1056,7 @@ document.addEventListener('click', async (ev) => {
         E.fase = 'registro';
         break;
       }
-      await publicarMenu();
+      if (await publicarMenu()) toast('¡Listo! Ya tienes tu enlace');
       return pintarPestana();
     case 'imagen-menu': {
       const c = imagenMenu();

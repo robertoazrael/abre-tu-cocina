@@ -68,7 +68,7 @@ Registro aprobado ─▶ Gemini ──▶ calcular_precios
   - El precio manual con costos incompletos **no** confirma el margen.
 - **Un solo registro** ([public/lib/esquema.js](public/lib/esquema.js)) alimenta el menú, el cartel, el texto y la ficha. Por eso los precios siempre coinciden.
 - Si el modelo se salta un paso obligatorio, el código lo ejecuta y la pestaña **⚙️ Por dentro** lo marca como «ejecutada por el código como respaldo».
-- En la pestaña **⚙️ Por dentro** se ve cada llamada: herramienta, entrada, salida y si fue rechazada. La persona que cocina no necesita verla; está para el jurado y para quien estudia.
+- En la pestaña **⚙️ Por dentro** (aparece solo al abrir la app con `?jurado`) se ve cada llamada: herramienta, entrada, salida y si fue rechazada. La persona que cocina no necesita verla; está para el jurado y para quien estudia.
 
 ### Ejemplos fijos
 

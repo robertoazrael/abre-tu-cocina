@@ -11,7 +11,7 @@ import { normalizarRegistro, menuPublico, sanitizarMenu, FORMATO_MENU } from '..
 const llamar = (ruta, metodo = 'GET', cuerpo, encabezados = {}) =>
   manejar(new Request('http://local' + ruta, { method: metodo, headers: { 'content-type': 'application/json', ...encabezados }, body: cuerpo ? JSON.stringify(cuerpo) : undefined }), {
     ip: `ip-${Math.random()}`,
-    plantilla: async () => '<html><!--DATOS--></html>',
+    plantilla: async () => '<html><head><title>Menú</title><!--DATOS--></head></html>',
   });
 
 const menuPozole = () => menuPublico(normalizarRegistro(PRESETS.pozole).registro).menu;
@@ -96,6 +96,8 @@ test('publicar: enlace corto, JSON público sin costos y solo el dueño actualiz
 
   const html = await (await llamar(`/m/${pa.slug}`)).text();
   assert.match(html, /window\.__MENU__=/);
+  assert.match(html, /<title>[^<]+ · Menú<\/title>/);
+  assert.match(html, /og:description" content="[^"]*\$\d+/);
   assert.equal((await llamar('/m/no-existe')).status, 404);
 });
 

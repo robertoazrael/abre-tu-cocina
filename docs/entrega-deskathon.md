@@ -19,13 +19,14 @@ También recibe un simulador de ventas, un modo por temporada (15 de septiembre,
 - Con el registro aprobado, ejecuta `calcular_precios` y `redactar_textos`. El servidor rechaza los textos que traen precios u horarios y el modelo reintenta.
 - Termina con `armar_menu_publico` y `generar_cartel`.
 
-Las cuentas las hace el código, no la IA. Los tres entregables salen del mismo registro, así que los precios siempre coinciden. La pestaña «⚙️ Por dentro» muestra cada llamada a herramienta con su entrada y su salida.
+Las cuentas las hace el código, no la IA. Los tres entregables salen del mismo registro, así que los precios siempre coinciden. La pestaña «⚙️ Por dentro» (solo con `?jurado` en la dirección) muestra cada llamada a herramienta con su entrada y su salida.
 
 ## Enlaces
 
 - Repo: https://github.com/robertoazrael/abre-tu-cocina
 - Sitio: https://abretucocina.com (también responde en abre-tu-cocina.netlify.app)
 - Presentación del proyecto (video, historia, ficha técnica y contacto): https://proyecto.abretucocina.com
+- **Modo jurado:** https://abretucocina.com/?jurado muestra la pestaña «⚙️ Por dentro» con cada llamada a herramienta. Sin `?jurado`, quien cocina no ve nada técnico.
 - El jurado entra como cualquier persona: con «Arma tu menú» y un registro ligero (apodo + WhatsApp o correo; puede usar datos ficticios como 999 000 0000), o con un ejemplo, que no pide nada.
 
 ## Checklist de entrega

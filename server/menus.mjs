@@ -40,8 +40,25 @@ export async function obtener(slug) {
   return r?.menu || null;
 }
 
-/** Inserta el menú en la plantilla menu.html (la misma que usa el kit descargable). */
-export function htmlMenu(plantilla, menu) {
+const esc = (t) => String(t ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+
+/**
+ * Inserta el menú en la plantilla menu.html (la misma que usa el kit descargable) y agrega
+ * título y etiquetas Open Graph: así WhatsApp y Facebook muestran «Tortas El Güero» con lo
+ * que vende y una imagen, en lugar de solo «Menú».
+ */
+export function htmlMenu(plantilla, menu, origen = '') {
   const datos = `<script>window.__MENU__=${JSON.stringify(menu).replace(/</g, '\\u003c')};</script>`;
-  return plantilla.replace('<!--DATOS-->', datos);
+  const titulo = `${menu.nombre} · Menú`;
+  const lista = menu.productos.slice(0, 4).map((p) => `${p.emoji || ''} ${p.nombre} $${p.precio}`.trim()).join(' · ');
+  const descripcion = [lista, menu.cuando].filter(Boolean).join(' — ').slice(0, 200);
+  const og = [
+    `<meta property="og:title" content="${esc(titulo)}" />`,
+    `<meta property="og:description" content="${esc(descripcion)}" />`,
+    `<meta name="description" content="${esc(descripcion)}" />`,
+    `<meta property="og:type" content="website" />`,
+    origen ? `<meta property="og:url" content="${esc(`${origen}/m/${menu.slug}`)}" />` : '',
+    origen ? `<meta property="og:image" content="${esc(origen)}/img/compartir-moviles.png" />` : '',
+  ].filter(Boolean).join('\n    ');
+  return plantilla.replace('<title>Menú</title>', `<title>${esc(titulo)}</title>\n    ${og}`).replace('<!--DATOS-->', datos);
 }
