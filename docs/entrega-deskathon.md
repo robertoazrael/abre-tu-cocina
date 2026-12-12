@@ -53,3 +53,30 @@ Las cuentas las hace el código, no la IA. Los tres entregables salen del mismo 
 | 1:40–1:55 | Panel de comandas → Publicar → enlace del repo | «Además: simulador de ventas, modo por temporada, panel de comandas y guía para publicar. Abre tu cocina: tu sazón ya es un negocio.» |
 
 **Consejos:** graba con la tarjeta de pedido ya practicada y ensaya una vez. Si Gemini tarda, corta el silencio en la edición. Si la cuota falla, graba en modo de ejemplo y dilo en pantalla («modo de ejemplo»).
+
+## Textos del formulario de entrega (deskathon.deska.dev/mi-equipo)
+
+- Repositorio: https://github.com/robertoazrael/abre-tu-cocina
+- Demo: https://abretucocina.com
+- Video: https://youtu.be/uRmRh4h8dAQ (No listado, 1:10)
+
+**Qué problema resuelve y para quién** (384/400)
+
+Para quien cocina rico en casa y quiere vender sin abrir un restaurante: la señora del pozole, el chavo de las hamburguesas. No saben a cuánto vender ni cómo anunciarse. Con Abre tu cocina cuentan qué cocinan con sus palabras y salen con menú con enlace corto para WhatsApp, cartel, tarjeta con QR, pedidos armados y sus costos privados con precio sugerido. Gratis, sin instalar nada.
+
+**Cómo se usa** (355/400)
+
+1) En abretucocina.com escribe qué cocinas, o toca un ejemplo (no pide registro). 2) Revisa 4 pasos cortos: negocio, productos y costos, cuándo y cómo pedir, precio. 3) Genera y comparte: WhatsApp, imagen, PDF o tarjeta QR. El video muestra eso y al cliente pidiendo hasta que llega a WhatsApp y al panel de comandas. Modo jurado: abretucocina.com/?jurado
+
+**Cómo usaron agentes de IA** (377/400)
+
+Dentro: un agente con Gemini usa herramientas (registrar_negocio, calcular_costo, pedir_datos, calcular_precios, redactar_textos, armar_menu_publico, generar_cartel). El servidor valida cada una; si algo no cumple, la rechaza y el agente se corrige. Las cuentas las hace el código. Para construirlo: Claude Code programó, probó y desplegó; Gemini en Antigravity editó el video.
+
+**Qué lo hace distinto** (389/400)
+
+No es un chat: es un formulario que se llena solo a partir de tu relato y te pregunta solo lo que falta. Si falta un costo, no inventa el margen: lo marca parcial. Menú, cartel y costos salen del mismo registro, así que los precios siempre coinciden. Pensado para el celular y en lenguaje de cocina, sin palabras técnicas. El menú también sale en JSON para un futuro asistente de WhatsApp.
+
+**Qué falta** (265/400)
+
+Asistente que conteste pedidos en WhatsApp usando el JSON del menú, cobro en línea, panel administrativo (hoy solo hay cifras anónimas en proyecto.abretucocina.com/#en-vivo) y que las comandas se sincronicen entre dispositivos: hoy viven en el celular de la cocina.
+
