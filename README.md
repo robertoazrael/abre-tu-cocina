@@ -1,5 +1,7 @@
 # 🍲 Abre tu cocina
 
+▶ **[Video de 1 minuto](https://youtu.be/uRmRh4h8dAQ)** · [Pruébalo](https://abretucocina.com) · [Página del proyecto](https://proyecto.abretucocina.com)
+
 **De tu cocina a WhatsApp.** En México, Colombia y en cualquier ciudad hay alguien que hace el mejor pozole, los mejores tamales o las mejores arepas de su colonia. Abrir un restaurante cuesta mucho, pero esa persona ya cocina para su familia, y preparar un poco más para vender le sale barato. Lo que le falta es saber **qué vender, a cuánto y cómo anunciarlo**.
 
 *Abre tu cocina* es un iniciador de negocio pensado para el celular. La persona cuenta con sus palabras qué cocina («Quiero vender hamburguesas gourmet los viernes y sábados…»). Un agente con IA convierte ese relato en datos, detecta qué falta y hace pocas preguntas. Al final, la persona recibe todo listo:
