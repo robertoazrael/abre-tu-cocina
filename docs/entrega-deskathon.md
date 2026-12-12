@@ -56,6 +56,8 @@ Las cuentas las hace el código, no la IA. Los tres entregables salen del mismo 
 
 ## Textos del formulario de entrega (deskathon.deska.dev/mi-equipo)
 
+**Entregada:** sábado 12 de diciembre de 2026, 12:09 a. m. (hora del centro de México).
+
 - Repositorio: https://github.com/robertoazrael/abre-tu-cocina
 - Demo: https://abretucocina.com
 - Video: https://youtu.be/uRmRh4h8dAQ (No listado, 1:10)
@@ -64,9 +66,9 @@ Las cuentas las hace el código, no la IA. Los tres entregables salen del mismo 
 
 Para quien cocina rico en casa y quiere vender sin abrir un restaurante: la señora del pozole, el chavo de las hamburguesas. No saben a cuánto vender ni cómo anunciarse. Con Abre tu cocina cuentan qué cocinan con sus palabras y salen con menú con enlace corto para WhatsApp, cartel, tarjeta con QR, pedidos armados y sus costos privados con precio sugerido. Gratis, sin instalar nada.
 
-**Cómo se usa** (355/400)
+**Cómo se usa** (388/400)
 
-1) En abretucocina.com escribe qué cocinas, o toca un ejemplo (no pide registro). 2) Revisa 4 pasos cortos: negocio, productos y costos, cuándo y cómo pedir, precio. 3) Genera y comparte: WhatsApp, imagen, PDF o tarjeta QR. El video muestra eso y al cliente pidiendo hasta que llega a WhatsApp y al panel de comandas. Modo jurado: abretucocina.com/?jurado
+1) En https://abretucocina.com cuenta qué cocinas o toca un ejemplo (sin registro). 2) Revisa 4 pasos: negocio, productos y costos, cuándo y cómo pedir, precio. 3) Comparte por WhatsApp, imagen, PDF o tarjeta QR. El video lo muestra, con un cliente pidiendo hasta WhatsApp y el panel de comandas. Modo jurado: https://abretucocina.com/?jurado · Más info: https://proyecto.abretucocina.com
 
 **Cómo usaron agentes de IA** (377/400)
 
@@ -78,5 +80,5 @@ No es un chat: es un formulario que se llena solo a partir de tu relato y te pre
 
 **Qué falta** (265/400)
 
-Asistente que conteste pedidos en WhatsApp usando el JSON del menú, cobro en línea, panel administrativo (hoy solo hay cifras anónimas en proyecto.abretucocina.com/#en-vivo) y que las comandas se sincronicen entre dispositivos: hoy viven en el celular de la cocina.
+Asistente que conteste pedidos en WhatsApp usando el JSON del menú, cobro en línea, panel administrativo (hoy solo hay cifras anónimas en https://proyecto.abretucocina.com/#en-vivo) y que las comandas se sincronicen entre dispositivos: hoy viven en el celular de la cocina.
 
