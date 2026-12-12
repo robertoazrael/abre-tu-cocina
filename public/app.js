@@ -221,14 +221,25 @@ function bloqueosGenerar() {
 }
 
 // ---------------- Router de vistas ----------------
-function render() {
+// mantenerScroll: para cambios dentro de la misma pantalla (agregar un ingrediente, elegir un día…)
+// la pantalla NO debe brincar hacia arriba: la persona pierde dónde iba.
+function render({ mantenerScroll = false } = {}) {
+  const y = window.scrollY;
   pie.innerHTML = '';
   if (E.fase === 'inicio') vistaInicio();
   else if (E.fase === 'trabajando') vistaTrabajando();
   else if (E.fase === 'registro') vistaRegistro();
   else if (E.fase === 'entrevista') vistaEntrevista();
   else if (E.fase === 'resultados') vistaResultados();
-  window.scrollTo(0, 0);
+  window.scrollTo(0, mantenerScroll ? y : 0);
+}
+
+/** Lleva el cursor al campo nuevo (por ejemplo, el ingrediente recién agregado) sin mover de más la pantalla. */
+function enfocar(selector) {
+  const el = document.querySelector(selector);
+  if (!el) return;
+  el.focus({ preventScroll: true });
+  el.scrollIntoView({ block: 'center', behavior: 'smooth' });
 }
 
 // ---------------- 1. Inicio ----------------
@@ -1189,7 +1200,13 @@ document.addEventListener('click', async (ev) => {
       return;
   }
   guardar();
-  render();
+  const enLugar = ['agregar-ing', 'quitar-ing', 'agregar-producto', 'quitar-producto', 'tipo', 'dia', 'pago', 'modo-meta'];
+  render({ mantenerScroll: enLugar.includes(a) });
+  if (a === 'agregar-ing') {
+    const i = Number(el.dataset.i);
+    enfocar(`[data-p="productos.${i}.ingredientes.${r.productos[i].ingredientes.length - 1}.nombre"]`);
+  }
+  if (a === 'agregar-producto') enfocar(`[data-p="productos.${r.productos.length - 1}.nombre"]`);
 });
 
 async function bajarKit() {
