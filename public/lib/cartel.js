@@ -2,12 +2,12 @@
 
 // Estilo «Mercado ilustrado»: toldo de puesto arriba, precios en etiqueta amarilla, botón rojo.
 const PALETAS = {
-  calido: { fondo: '#FFF6E4', tinta: '#16204A', acento: '#1D3A8F', suave: '#FBECCB', toldo: ['#F7C53F', '#FFFFFF'], texto2: '#4F587A', etiqueta: '#F7C53F', boton: '#E4543B' },
-  fresco: { fondo: '#EEF7F0', tinta: '#16302A', acento: '#1F7A4D', suave: '#D5ECDD', toldo: ['#F7C53F', '#FFFFFF'], texto2: '#476353', etiqueta: '#F7C53F', boton: '#1F7A4D' },
-  noche: { fondo: '#121936', tinta: '#FFF6E4', acento: '#F7C53F', suave: '#1D2654', toldo: ['#F7C53F', '#1D3A8F'], texto2: '#C9CFE6', etiqueta: '#F7C53F', boton: '#E4543B' },
+  calido: { fondo: '#FFFBF1', tinta: '#172448', acento: '#1645B9', suave: '#FFF1CC', toldo: ['#FFD24D', '#FFFFFF'], texto2: '#4F587A', etiqueta: '#FFD24D', boton: '#C83146' },
+  fresco: { fondo: '#EEF7F0', tinta: '#16302A', acento: '#1F7A4D', suave: '#D5ECDD', toldo: ['#FFD24D', '#FFFFFF'], texto2: '#476353', etiqueta: '#FFD24D', boton: '#1F7A4D' },
+  noche: { fondo: '#121936', tinta: '#FFFBF1', acento: '#FFD24D', suave: '#1D2654', toldo: ['#FFD24D', '#1645B9'], texto2: '#C9CFE6', etiqueta: '#FFD24D', boton: '#C83146' },
 };
 
-const SANS = 'Nunito, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
+const SANS = '"Nunito Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
 const SERIF = '"Baloo 2", "Arial Rounded MT Bold", system-ui, sans-serif';
 const EMOJI = '"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif';
 
@@ -78,7 +78,7 @@ export function dibujarCartel(canvas, spec) {
   ctx.lineWidth = 6;
   ctx.strokeRect(28, 28, S - 56, S - 56);
 
-  toldo(ctx, p.toldo, 28, 110, p.acento === '#F7C53F' ? '#0B1130' : p.acento);
+  toldo(ctx, p.toldo, 28, 110, p.acento === '#FFD24D' ? '#0B1130' : p.acento);
 
   // Nombre del negocio
   let y = 182;
@@ -127,7 +127,7 @@ export function dibujarCartel(canvas, spec) {
     ctx.fillStyle = p.etiqueta;
     redondo(ctx, S - M - 28 - pw - 18, cy - 14 - alto / 2 - 6, pw + 36, alto, 18);
     ctx.fill();
-    ctx.fillStyle = '#16204A';
+    ctx.fillStyle = '#172448';
     ctx.fillText(pt, S - M - 28, cy - 12);
     if (l.unidad && l.unidad !== 'pieza') {
       ctx.font = `600 24px ${SANS}`;

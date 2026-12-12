@@ -19,20 +19,20 @@
     <title>Menú</title>
     <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🍲</text></svg>" />
     <!-- Letras redondas de Google Fonts; sin internet (kit descargable) se usan las del sistema. -->
-    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@700;800&family=Nunito:wght@500;700;800&display=swap" />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@700;800&family=Nunito+Sans:wght@400;700;800&display=swap" />
     <!--DATOS-->
     <style>
       /* Estilo «Mercado ilustrado». --a: color principal (encabezado, pestañas); --m: amarillo maíz (precios, botón). */
-      :root { --f: #fff6e4; --t: #16204a; --t2: #4f587a; --a: #1d3a8f; --m: #f7c53f; --r: #e4543b; --s: #fbeccb; --b: #e6d8b8; --v: #1f7a4d; --sans: 'Nunito', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; --serif: 'Baloo 2', 'Arial Rounded MT Bold', system-ui, sans-serif; }
+      :root { --f: #FFFBF1; --t: #172448; --t2: #4f587a; --a: #1645B9; --m: #FFD24D; --r: #C83146; --s: #FFF1CC; --b: #e6d8b8; --v: #1f7a4d; --sans: 'Nunito Sans', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; --serif: 'Baloo 2', 'Arial Rounded MT Bold', system-ui, sans-serif; }
       body.fresco { --f: #f1f8f2; --a: #1f7a4d; --s: #dcefe1; --b: #cfe7d6; }
-      body.noche { --f: #121936; --t: #fff6e4; --t2: #c9cfe6; --a: #0b1130; --s: #1d2654; --b: #2c3770; }
+      body.noche { --f: #121936; --t: #FFFBF1; --t2: #c9cfe6; --a: #0b1130; --s: #1d2654; --b: #2c3770; }
       * { box-sizing: border-box; }
       body { margin: 0; font: 16px/1.45 var(--sans); background: var(--f); color: var(--t); }
       button, input, select, textarea { font: inherit; color: inherit; }
       .w { max-width: 520px; margin: 0 auto; padding: 0 16px 110px; }
       header.cab { text-align: center; padding: 22px 16px 26px; margin: 0 -16px; background: var(--a); color: #fff; border-radius: 0 0 26px 26px; border-bottom: 5px solid var(--m); }
       /* Toldo de puesto de mercado: franjas amarillas con borde ondulado */
-      .toldo { height: 30px; background: repeating-linear-gradient(90deg, var(--m) 0 36px, #fff6e4 36px 72px); -webkit-mask: radial-gradient(circle at 18px 12px, #000 18px, transparent 18.5px) 0 0 / 36px 30px, linear-gradient(#000, #000) 0 0 / 100% 12px no-repeat; mask: radial-gradient(circle at 18px 12px, #000 18px, transparent 18.5px) 0 0 / 36px 30px, linear-gradient(#000, #000) 0 0 / 100% 12px no-repeat; background-color: transparent; }
+      .toldo { height: 30px; background: repeating-linear-gradient(90deg, var(--m) 0 36px, #FFFBF1 36px 72px); -webkit-mask: radial-gradient(circle at 18px 12px, #000 18px, transparent 18.5px) 0 0 / 36px 30px, linear-gradient(#000, #000) 0 0 / 100% 12px no-repeat; mask: radial-gradient(circle at 18px 12px, #000 18px, transparent 18.5px) 0 0 / 36px 30px, linear-gradient(#000, #000) 0 0 / 100% 12px no-repeat; background-color: transparent; }
       .picado { height: 26px; background: repeating-linear-gradient(90deg, #c8402b 0 40px, #e58f2a 40px 80px, #2f6b4f 80px 120px, #d9467a 120px 160px, #3d6fb6 160px 200px); -webkit-mask: linear-gradient(#000 60%, transparent 60%), repeating-linear-gradient(90deg, #000 0 20px, transparent 20px 40px); mask: linear-gradient(#000 60%, transparent 60%), repeating-linear-gradient(90deg, #000 0 20px, transparent 20px 40px); opacity: 0.9; }
       h1 { font: 800 36px/1.05 var(--serif); margin: 6px 0 4px; color: #fff; }
       .lema { color: var(--m); font-weight: 700; margin: 0; }
@@ -40,20 +40,20 @@
       nav.tabs { position: sticky; top: 0; z-index: 4; display: flex; gap: 6px; padding: 10px 0; background: var(--f); }
       nav.tabs button { flex: 1; border: 1.5px solid var(--b); background: transparent; border-radius: 99px; padding: 9px 6px; font-weight: 700; font-size: 14px; cursor: pointer; }
       nav.tabs button[aria-selected='true'] { background: var(--a); color: #fff; border-color: var(--a); }
-      body.noche nav.tabs button[aria-selected='true'] { background: var(--m); color: #16204a; }
+      body.noche nav.tabs button[aria-selected='true'] { background: var(--m); color: #172448; }
       .prod { display: flex; gap: 12px; align-items: center; padding: 14px; border: 2px solid var(--b); border-radius: 18px; margin-bottom: 10px; background: #fff; box-shadow: 0 2px 0 rgba(22, 32, 74, 0.08); }
       body.noche .prod { background: rgba(255, 255, 255, 0.04); }
       .prod .e { font-size: 34px; width: 46px; text-align: center; flex: none; }
       .prod .n { font: 800 19px/1.15 var(--serif); }
       .prod .d { font-size: 14px; color: var(--t2); }
       .prod .p { margin-left: auto; font: 800 20px/1 var(--serif); color: var(--t); background: var(--m); border-radius: 10px; padding: 7px 10px 5px; white-space: nowrap; text-align: center; }
-      body.noche .prod .p { color: #16204a; }
-      .prod .p small { display: block; font: 700 11px/1.2 var(--sans); color: #16204a; opacity: 0.75; }
+      body.noche .prod .p { color: #172448; }
+      .prod .p small { display: block; font: 700 11px/1.2 var(--sans); color: #172448; opacity: 0.75; }
       .q { display: flex; align-items: center; gap: 6px; margin-left: auto; }
       .q button { width: 38px; height: 38px; border-radius: 50%; border: 1.5px solid var(--b); background: transparent; font-size: 20px; font-weight: 700; cursor: pointer; }
       .q span { min-width: 22px; text-align: center; font-weight: 800; }
       .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; border: 0; border-radius: 14px; padding: 13px 16px; font-weight: 800; cursor: pointer; min-height: 48px; text-decoration: none; }
-      .prim { background: var(--m); color: #16204a; border: 2px solid #16204a; box-shadow: 0 3px 0 #c99a1d; font-size: 18px; }
+      .prim { background: var(--m); color: #172448; border: 2px solid #172448; box-shadow: 0 3px 0 #D9A92A; font-size: 18px; }
       .sec { background: transparent; border: 1.5px solid var(--b); }
       .verde { background: #25a35a; color: #fff; }
       .ancho { width: 100%; }

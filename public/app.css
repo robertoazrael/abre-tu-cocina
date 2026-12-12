@@ -1,24 +1,24 @@
 :root {
   /* Estilo «Mercado ilustrado»: crema, azul cobalto, amarillo maíz y rojo de acento */
-  --masa: #fff6e4;
+  --masa: #FFFBF1;
   --papel: #ffffff;
-  --tinta: #16204a;
+  --tinta: #172448;
   --tinta2: #4f587a;
-  --azul: #1d3a8f;
-  --azul-osc: #142b6e;
-  --chile: #e4543b;
-  --chile-osc: #c33f28;
+  --azul: #1645B9;
+  --azul-osc: #0F3590;
+  --chile: #C83146;
+  --chile-osc: #A8263A;
   --nopal: #1f7a4d;
-  --maiz: #f7c53f;
+  --maiz: #FFD24D;
   --borde: #e6d8b8;
-  --suave: #fbeccb;
+  --suave: #FFF1CC;
   --alerta: #a14b00;
   --alerta-bg: #fff1d6;
   --ok-bg: #e5f3ea;
   --radio: 20px;
   --sombra: 0 2px 0 rgba(22, 32, 74, 0.12), 0 8px 22px rgba(22, 32, 74, 0.08);
   --serif: 'Baloo 2', 'Arial Rounded MT Bold', system-ui, sans-serif;
-  --sans: 'Nunito', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --sans: 'Nunito Sans', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
 }
 * { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; }
@@ -189,8 +189,8 @@ details.tarjeta summary .ico { font-size: 24px; }
 .pastilla.ia { background: var(--maiz); color: var(--tinta); }
 h1, h2 { color: var(--azul); }
 h1 { font-weight: 800; letter-spacing: -0.3px; }
-.btn.prim { background: var(--maiz); color: var(--tinta); box-shadow: 0 3px 0 #c99a1d; border: 2px solid var(--tinta); }
-.btn.prim:hover { background: #ffd255; }
+.btn.prim { background: var(--maiz); color: var(--tinta); box-shadow: 0 3px 0 #D9A92A; border: 2px solid var(--tinta); }
+.btn.prim:hover { background: #FFDC70; }
 .btn.verde { background: #25a35a; color: #fff; box-shadow: 0 3px 0 #17763f; }
 .btn.sec { border: 2px solid var(--azul); color: var(--azul); }
 .btn.grande { min-height: 58px; font-size: 19px; border-radius: 18px; }
@@ -243,3 +243,4 @@ main.legal ul { padding-left: 20px; }
 .cab-compartir img { width: 84px; height: auto; flex: none; }
 .cab-compartir h3 { margin: 0; color: var(--azul); font: 800 22px/1.1 var(--serif); }
 .cab-compartir p { margin: 2px 0 0; }
+.tarjeta.suave .chip.ej { background: #fff; border: 2px solid var(--borde); }

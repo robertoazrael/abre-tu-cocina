@@ -3,7 +3,7 @@
 // Sirve también para imprimir: se pega en la puerta, en el puesto o en la caja de entrega.
 import { dibujarQR } from './qr.js';
 
-const PALETA = { azul: '#1d3a8f', amarillo: '#f7c53f', rojo: '#e4543b', crema: '#fff6e4', tinta: '#16204a', gris: '#5b6382' };
+const PALETA = { azul: '#1645B9', amarillo: '#FFD24D', rojo: '#C83146', crema: '#FFFBF1', tinta: '#172448', gris: '#5b6382' };
 const mxn = (n) => '$' + Number(n).toLocaleString('es-MX', { maximumFractionDigits: 2 });
 
 function envolver(ctx, texto, ancho, max = 2) {
