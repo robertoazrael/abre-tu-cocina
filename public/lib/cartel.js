@@ -1,13 +1,14 @@
 // Renderiza el cartel cuadrado (1080×1080) en un <canvas> a partir de la especificación. Sin IA de imágenes.
 
+// Estilo «Mercado ilustrado»: toldo de puesto arriba, precios en etiqueta amarilla, botón rojo.
 const PALETAS = {
-  calido: { fondo: '#F7E6CC', tinta: '#3A2213', acento: '#C8402B', suave: '#E9C99D', banda: ['#C8402B', '#E58F2A', '#2F6B4F', '#D9467A', '#3D6FB6'], texto2: '#6B4A33' },
-  fresco: { fondo: '#EAF5EC', tinta: '#1F3B2C', acento: '#2F7A55', suave: '#CFE7D6', banda: ['#2F7A55', '#F0A6B8', '#F6C453', '#7FB6E0', '#2F7A55'], texto2: '#476353' },
-  noche: { fondo: '#1C1714', tinta: '#FFF4E6', acento: '#F2B33D', suave: '#3A302A', banda: ['#F2B33D', '#E2543A', '#F2B33D', '#E2543A', '#F2B33D'], texto2: '#D9C6AE' },
+  calido: { fondo: '#FFF6E4', tinta: '#16204A', acento: '#1D3A8F', suave: '#FBECCB', toldo: ['#F7C53F', '#FFFFFF'], texto2: '#4F587A', etiqueta: '#F7C53F', boton: '#E4543B' },
+  fresco: { fondo: '#EEF7F0', tinta: '#16302A', acento: '#1F7A4D', suave: '#D5ECDD', toldo: ['#F7C53F', '#FFFFFF'], texto2: '#476353', etiqueta: '#F7C53F', boton: '#1F7A4D' },
+  noche: { fondo: '#121936', tinta: '#FFF6E4', acento: '#F7C53F', suave: '#1D2654', toldo: ['#F7C53F', '#1D3A8F'], texto2: '#C9CFE6', etiqueta: '#F7C53F', boton: '#E4543B' },
 };
 
-const SANS = 'system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif';
-const SERIF = 'Georgia, "Times New Roman", "Noto Serif", serif';
+const SANS = 'Nunito, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
+const SERIF = '"Baloo 2", "Arial Rounded MT Bold", system-ui, sans-serif';
 const EMOJI = '"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif';
 
 function precio(n) {
@@ -39,32 +40,24 @@ function lineas(ctx, texto, maxAncho) {
   return out;
 }
 
-function papelPicado(ctx, colores, y, alto) {
-  const n = 9;
-  const w = 1080 / n;
+// Toldo de puesto de mercado: franjas de dos colores con borde ondulado.
+function toldo(ctx, colores, y, alto, borde) {
+  const n = 12;
+  const w = (1080 - 56) / n;
   ctx.save();
-  ctx.strokeStyle = 'rgba(0,0,0,.15)';
-  ctx.beginPath();
-  ctx.moveTo(0, y + 6);
-  ctx.lineTo(1080, y + 6);
-  ctx.stroke();
   for (let i = 0; i < n; i++) {
-    ctx.fillStyle = colores[i % colores.length];
-    const x = i * w + 6;
+    const x = 28 + i * w;
+    ctx.fillStyle = colores[i % 2];
     ctx.beginPath();
-    ctx.moveTo(x, y + 6);
-    ctx.lineTo(x + w - 12, y + 6);
-    ctx.lineTo(x + w - 12, y + alto - 20);
-    for (let k = 4; k >= 0; k--) {
-      const px = x + ((w - 12) / 4) * k;
-      ctx.lineTo(px, y + alto - (k % 2 ? 4 : 20));
-    }
+    ctx.moveTo(x, y);
+    ctx.lineTo(x + w, y);
+    ctx.lineTo(x + w, y + alto - w / 2);
+    ctx.arc(x + w / 2, y + alto - w / 2, w / 2, 0, Math.PI);
     ctx.closePath();
     ctx.fill();
-    ctx.fillStyle = 'rgba(255,255,255,.55)';
-    ctx.beginPath();
-    ctx.arc(x + (w - 12) / 2, y + alto / 2 - 2, 9, 0, Math.PI * 2);
-    ctx.fill();
+    ctx.strokeStyle = borde;
+    ctx.lineWidth = 4;
+    ctx.stroke();
   }
   ctx.restore();
 }
@@ -85,26 +78,26 @@ export function dibujarCartel(canvas, spec) {
   ctx.lineWidth = 6;
   ctx.strokeRect(28, 28, S - 56, S - 56);
 
-  papelPicado(ctx, p.banda, 28, 96);
+  toldo(ctx, p.toldo, 28, 110, p.acento === '#F7C53F' ? '#0B1130' : p.acento);
 
   // Nombre del negocio
   let y = 182;
   ctx.textAlign = 'center';
   ctx.fillStyle = p.acento;
-  ajustar(ctx, spec.nombre.toUpperCase(), S - 2 * M, 46, SANS, '800');
+  ajustar(ctx, spec.nombre.toUpperCase(), S - 2 * M, 46, SERIF, '800');
   ctx.fillText(spec.nombre.toUpperCase(), S / 2, y);
 
   // Titular
   y += 84;
   ctx.fillStyle = p.tinta;
-  const tt = ajustar(ctx, spec.titular, S - 2 * M, 88, SERIF, '700', 56);
+  const tt = ajustar(ctx, spec.titular, S - 2 * M, 96, SERIF, '800', 56);
   ctx.fillText(spec.titular, S / 2, y);
   y += Math.max(30, tt * 0.35);
 
   if (spec.lema) {
     y += 22;
     ctx.fillStyle = p.texto2;
-    ctx.font = `italic 400 32px ${SERIF}`;
+    ctx.font = `700 32px ${SANS}`;
     ctx.fillText(spec.lema, S / 2, y);
   }
 
@@ -127,21 +120,25 @@ export function dibujarCartel(canvas, spec) {
     }
     // precio a la derecha
     ctx.textAlign = 'right';
-    ctx.fillStyle = p.acento;
-    ctx.font = `800 ${n === 1 ? 92 : n === 2 ? 76 : 64}px ${SANS}`;
+    ctx.font = `800 ${n === 1 ? 84 : n === 2 ? 70 : 58}px ${SERIF}`;
     const pt = precio(l.precio);
     const pw = ctx.measureText(pt).width;
-    ctx.fillText(pt, S - M - 28, cy - 14);
+    const alto = n === 1 ? 96 : n === 2 ? 82 : 70;
+    ctx.fillStyle = p.etiqueta;
+    redondo(ctx, S - M - 28 - pw - 18, cy - 14 - alto / 2 - 6, pw + 36, alto, 18);
+    ctx.fill();
+    ctx.fillStyle = '#16204A';
+    ctx.fillText(pt, S - M - 28, cy - 12);
     if (l.unidad && l.unidad !== 'pieza') {
       ctx.font = `600 24px ${SANS}`;
       ctx.fillStyle = p.texto2;
-      ctx.fillText(`el ${l.unidad}`, S - M - 28, cy + 32);
+      ctx.fillText(`el ${l.unidad}`, S - M - 28, cy + 46);
     }
     // nombre
     ctx.textAlign = 'left';
     ctx.fillStyle = p.tinta;
     const maxNombre = S - M - 28 - pw - 30 - x;
-    ajustar(ctx, l.nombre, maxNombre, n === 1 ? 60 : n === 2 ? 52 : 44, SANS, '700', 26);
+    ajustar(ctx, l.nombre, maxNombre, n === 1 ? 62 : n === 2 ? 54 : 46, SERIF, '800', 26);
     ctx.fillText(l.nombre, x, cy - 9);
     ctx.textBaseline = 'alphabetic';
     y += altoFila;
@@ -169,10 +166,10 @@ export function dibujarCartel(canvas, spec) {
   ctx.font = `800 36px ${SANS}`;
   const bw = Math.min(S - 2 * M, ctx.measureText(cta).width + 80);
   const by = Math.min(S - 140, yy + 6);
-  ctx.fillStyle = p.acento;
+  ctx.fillStyle = p.boton;
   redondo(ctx, (S - bw) / 2, by, bw, 74, 37);
   ctx.fill();
-  ctx.fillStyle = spec.estilo === 'noche' ? '#1C1714' : '#FFFFFF';
+  ctx.fillStyle = '#FFFFFF';
   ajustar(ctx, cta, bw - 50, 36, SANS, '800', 22);
   ctx.textBaseline = 'middle';
   ctx.fillText(cta, S / 2, by + 39);

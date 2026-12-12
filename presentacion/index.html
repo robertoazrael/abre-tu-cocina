@@ -14,43 +14,65 @@
     <meta property="og:title" content="Abre tu cocina · Tu sazón ya es un negocio" />
     <meta property="og:description" content="Cuéntale qué cocinas y en minutos tienes menú con enlace, cartel para WhatsApp e Instagram y cuentas claras." />
     <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🍲</text></svg>" />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@700;800&family=Nunito:wght@500;700;800&display=swap" />
     <style>
-      :root { --masa: #fff8ee; --tinta: #2b1d14; --tinta2: #6e5646; --chile: #c8402b; --nopal: #2f6b4f; --maiz: #f2b33d; --suave: #f6ead9; --borde: #ead9c4; --serif: Georgia, 'Times New Roman', serif; --sans: system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', sans-serif; }
+      :root { --masa: #fff6e4; --tinta: #16204a; --tinta2: #4f587a; --azul: #1d3a8f; --chile: #e4543b; --nopal: #1f7a4d; --maiz: #f7c53f; --suave: #fbeccb; --borde: #e6d8b8; --serif: 'Baloo 2', 'Arial Rounded MT Bold', system-ui, sans-serif; --sans: 'Nunito', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; }
       * { box-sizing: border-box; }
       html { scroll-behavior: smooth; }
       body { margin: 0; font: 17px/1.6 var(--sans); color: var(--tinta); background: var(--masa); }
       a { color: var(--chile); }
+      /* Toldo de puesto de mercado */
+      .toldo { height: 34px; background: repeating-linear-gradient(90deg, var(--maiz) 0 40px, #fff 40px 80px); -webkit-mask: radial-gradient(circle at 20px 14px, #000 20px, transparent 20.5px) 0 0 / 40px 34px, linear-gradient(#000, #000) 0 0 / 100% 14px no-repeat; mask: radial-gradient(circle at 20px 14px, #000 20px, transparent 20.5px) 0 0 / 40px 34px, linear-gradient(#000, #000) 0 0 / 100% 14px no-repeat; background-color: var(--azul); }
       .picado { height: 30px; background: repeating-linear-gradient(90deg, #c8402b 0 48px, #e58f2a 48px 96px, #2f6b4f 96px 144px, #d9467a 144px 192px, #3d6fb6 192px 240px); -webkit-mask: linear-gradient(#000 62%, transparent 62%), repeating-linear-gradient(90deg, #000 0 24px, transparent 24px 48px); mask: linear-gradient(#000 62%, transparent 62%), repeating-linear-gradient(90deg, #000 0 24px, transparent 24px 48px); }
-      nav { position: sticky; top: 0; z-index: 9; background: rgba(255, 248, 238, 0.94); backdrop-filter: blur(8px); border-bottom: 1px solid var(--borde); }
+      nav { position: sticky; top: 0; z-index: 9; background: var(--azul); border-bottom: 4px solid var(--maiz); }
+      nav b { color: #fff; }
+      nav a { color: #dfe6ff !important; }
       nav .in { max-width: 1040px; margin: 0 auto; padding: 10px 20px; display: flex; gap: 18px; align-items: center; overflow-x: auto; white-space: nowrap; }
       nav b { font-family: var(--serif); font-size: 19px; margin-right: auto; }
       nav a { color: var(--tinta2); text-decoration: none; font-weight: 600; font-size: 15px; }
       section { max-width: 1040px; margin: 0 auto; padding: 64px 20px; }
-      h1 { font: 700 clamp(38px, 6vw, 64px)/1.05 var(--serif); margin: 0 0 18px; letter-spacing: -1px; }
-      h2 { font: 700 clamp(28px, 4vw, 40px)/1.15 var(--serif); margin: 0 0 14px; }
+      h1 { font: 800 clamp(40px, 6.5vw, 70px)/1.02 var(--serif); margin: 0 0 18px; color: var(--azul); }
+      h2 { font: 800 clamp(28px, 4vw, 42px)/1.12 var(--serif); margin: 0 0 14px; color: var(--azul); }
+      .resalta { display: inline-block; background: var(--maiz); color: var(--tinta); padding: 0 12px; border-radius: 14px; transform: rotate(-1.5deg); }
       h3 { margin: 0 0 6px; font-size: 19px; }
       .sub { font-size: 20px; color: var(--tinta2); max-width: 680px; }
       .eyebrow { font-weight: 800; color: var(--chile); text-transform: uppercase; letter-spacing: 1px; font-size: 13px; margin-bottom: 10px; }
       .botones { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 26px; }
       .btn { display: inline-flex; align-items: center; gap: 8px; padding: 14px 20px; border-radius: 14px; font-weight: 750; text-decoration: none; border: 0; cursor: pointer; font-size: 16px; }
-      .prim { background: var(--chile); color: #fff; box-shadow: 0 6px 18px rgba(200, 64, 43, 0.28); }
-      .sec { background: #fff; color: var(--tinta); border: 1.5px solid var(--borde); }
+      .prim { background: var(--maiz); color: var(--tinta); border: 2px solid var(--tinta); box-shadow: 0 3px 0 #c99a1d; font-size: 18px; }
+      .sec { background: #fff; color: var(--azul); border: 2px solid var(--azul); }
       .hero { display: grid; grid-template-columns: 1.3fr 1fr; gap: 40px; align-items: center; padding-top: 48px; }
-      .telefono { background: #1c1714; border-radius: 34px; padding: 12px; box-shadow: 0 20px 50px rgba(60, 30, 10, 0.25); max-width: 320px; margin: 0 auto; }
+      .telefono { background: var(--azul); border-radius: 34px; padding: 12px; box-shadow: 0 20px 50px rgba(60, 30, 10, 0.25); max-width: 320px; margin: 0 auto; }
       .telefono iframe { width: 100%; height: 600px; border: 0; border-radius: 24px; background: #fff; display: block; }
       .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; margin-top: 24px; }
-      .card { background: #fff; border: 1px solid var(--borde); border-radius: 18px; padding: 22px; }
+      .card { background: #fff; border: 2px solid var(--borde); border-radius: 20px; padding: 22px; box-shadow: 0 2px 0 rgba(22, 32, 74, 0.08); }
+      .card h3 { font: 800 21px/1.15 var(--serif); color: var(--azul); }
+      .card img.ilus { width: 100%; max-width: 200px; height: auto; display: block; margin: 0 auto 10px; }
+      .pasos3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-top: 22px; max-width: 520px; }
+      .pasos3 div { text-align: center; font: 800 18px/1.1 var(--serif); color: var(--azul); }
+      .pasos3 img { width: 100%; height: auto; display: block; margin-bottom: 4px; }
+      .hero .puesto { width: 230px; max-width: 60%; height: auto; display: block; margin-bottom: 8px; }
+      /* Tarjetas que giran: al frente imagen y título; atrás, la explicación. Tocar o pasar el mouse. */
+      .gira { perspective: 900px; min-height: 230px; cursor: pointer; background: none; border: 0; padding: 0; text-align: left; font: inherit; color: inherit; }
+      .gira .in { position: relative; width: 100%; height: 100%; min-height: 230px; transition: transform 0.5s; transform-style: preserve-3d; }
+      .gira:hover .in, .gira.volteada .in { transform: rotateY(180deg); }
+      .gira .cara { position: absolute; inset: 0; backface-visibility: hidden; -webkit-backface-visibility: hidden; display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center; }
+      .gira .atras { transform: rotateY(180deg); background: var(--azul); color: #fff; border-color: var(--azul); }
+      .gira .atras p { color: #fff; font-size: 17px; }
+      .gira .frente .ico { font-size: 64px; line-height: 1; }
+      .gira .frente small { color: var(--tinta2); font-weight: 700; margin-top: 6px; }
+      @media (prefers-reduced-motion: reduce) { .gira .in { transition: none; } }
       .card .ico { font-size: 30px; }
       .card p { margin: 6px 0 0; color: var(--tinta2); font-size: 16px; }
       .banda { background: var(--suave); }
-      .video { position: relative; aspect-ratio: 16 / 9; border-radius: 20px; overflow: hidden; background: #1c1714; color: #fff; display: grid; place-items: center; text-align: center; margin-top: 20px; }
+      .video { position: relative; aspect-ratio: 16 / 9; border-radius: 20px; overflow: hidden; background: var(--azul); color: #fff; display: grid; place-items: center; text-align: center; margin-top: 20px; }
       .video iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
-      .cita { font: italic 22px/1.5 var(--serif); border-left: 5px solid var(--maiz); padding: 6px 0 6px 20px; margin: 24px 0; max-width: 760px; }
+      .cita { font: 700 22px/1.45 var(--sans); border-left: 5px solid var(--maiz); padding: 6px 0 6px 20px; margin: 24px 0; max-width: 760px; }
       table { width: 100%; border-collapse: collapse; background: #fff; border-radius: 14px; overflow: hidden; border: 1px solid var(--borde); font-size: 16px; }
       td, th { padding: 12px 16px; border-bottom: 1px solid var(--borde); text-align: left; vertical-align: top; }
       th { width: 34%; color: var(--tinta2); font-weight: 650; background: #fffcf7; }
       code, pre { font-family: ui-monospace, Menlo, monospace; font-size: 14px; }
-      pre { background: #1c1714; color: #f6ead9; padding: 18px; border-radius: 14px; overflow-x: auto; line-height: 1.5; }
+      pre { background: var(--tinta); color: #f6ead9; padding: 18px; border-radius: 14px; overflow-x: auto; line-height: 1.5; }
       .linea { display: grid; gap: 12px; margin-top: 20px; }
       .linea div { display: grid; grid-template-columns: 110px 1fr; gap: 14px; }
       .linea b { color: var(--chile); }
@@ -73,28 +95,30 @@
     </style>
   </head>
   <body>
-    <div class="picado"></div>
+    <div class="toldo" aria-hidden="true"></div>
     <nav><div class="in"><b>🍲 Abre tu cocina</b><a href="#video">Video</a><a href="#para-quien">Para quién</a><a href="#como">Cómo funciona</a><a href="#sustento">Sustento</a><a href="#agente">El agente</a><a href="#historia">Historia</a><a href="#ficha">Ficha técnica</a><a href="#preguntas">Preguntas</a><a href="#contacto">Contacto</a></div></nav>
 
     <section class="hero">
       <div>
         <div class="eyebrow">Deskathon 2026 · Agentes para todos</div>
-        <h1>Tu sazón ya es un negocio.</h1>
-        <p class="sub">Una app con agentes de IA para que quien cocina delicioso en casa empiece a vender <b>sin abrir un restaurante</b>. Lo cuenta con sus palabras y recibe menú, cartel, costos y pedidos en su celular.</p>
+        <img class="puesto" src="./img/puesto.png" alt="" width="345" height="174">
+        <h1>De tu cocina <span class="resalta">a WhatsApp</span></h1>
+        <p class="sub">Para que quien cocina delicioso en casa empiece a vender <b>sin abrir un restaurante</b>. Lo cuenta con sus palabras y se lleva menú, cartel, costos y pedidos en su celular.</p>
+        <div class="pasos3"><div><img src="./img/paso-cuenta.png" alt="">Cuenta</div><div><img src="./img/paso-revisa.png" alt="">Revisa</div><div><img src="./img/paso-comparte.png" alt="">Comparte</div></div>
         <div class="botones">
-          <a class="btn prim" href="https://abre-tu-cocina.netlify.app" target="_blank" rel="noopener">Probar la app →</a>
+          <a class="btn prim" href="https://abretucocina.com" target="_blank" rel="noopener">Arma tu menú →</a>
           <a class="btn sec" href="#video">▶ Ver el video</a>
           <a class="btn sec" href="https://github.com/robertoazrael/abre-tu-cocina" target="_blank" rel="noopener">Código abierto</a>
         </div>
       </div>
-      <div class="telefono"><iframe src="https://abre-tu-cocina.netlify.app" title="La app en un celular" loading="lazy"></iframe></div>
+      <div class="telefono"><iframe src="https://abretucocina.com" title="La app en un celular" loading="lazy"></iframe></div>
     </section>
 
     <section id="video" class="banda" style="max-width:none">
       <div style="max-width:1040px;margin:0 auto">
         <div class="eyebrow">En 2 minutos</div>
         <h2>Míralo funcionar</h2>
-        <div class="video" id="caja-video"><div><div style="font-size:48px">🎬</div><p>El video se publica muy pronto.<br />Mientras tanto, <a href="https://abre-tu-cocina.netlify.app" style="color:var(--maiz)">prueba la app</a>.</p></div></div>
+        <div class="video" id="caja-video"><div><div style="font-size:48px">🎬</div><p>El video se publica muy pronto.<br />Mientras tanto, <a href="https://abretucocina.com" style="color:var(--maiz)">prueba la app</a>.</p></div></div>
       </div>
     </section>
 
@@ -103,10 +127,10 @@
       <h2>Todas las familias tienen a alguien que cocina increíble</h2>
       <p class="sub">El pozole de mamá, los tamales de la tía, la birria del abuelo, las arepas de la vecina. Abrir un restaurante o una cafetería cuesta mucho, pero ellas y ellos <b>ya cocinan</b> para su familia: preparar un poco más para vender les sale económico. Lo que falta es saber <b>qué vender, a cuánto y cómo anunciarlo</b>.</p>
       <div class="grid">
-        <div class="card"><div class="ico">👵</div><h3>Quien no usa mucha tecnología</h3><p>Sin chat ni jerga: pasos cortos, ejemplos y campos para llenar, como si se lo contara a una amiga.</p></div>
-        <div class="card"><div class="ico">🏠</div><h3>Quien no puede poner un local</h3><p>Vende desde su cocina, sin renta: para recoger o a domicilio cerca.</p></div>
-        <div class="card"><div class="ico">📅</div><h3>Quien solo vende en temporada</h3><p>Tamales el 2 de febrero, pozole el 15 de septiembre, romeritos y bacalao en Navidad.</p></div>
-        <div class="card"><div class="ico">🧳</div><h3>Quien quiere probar lo de aquí</h3><p>Turistas y vecinos que buscan comida casera de verdad, no la versión de restaurante.</p></div>
+        <button class="gira" type="button"><div class="in"><div class="cara frente card"><img class="ilus" src="./img/cocinera.png" alt="" style="max-width:170px"><h3>Quien no usa mucha tecnología</h3><small>Toca para ver más</small></div><div class="cara atras card"><p>Sin chat ni jerga: pasos cortos, ejemplos y campos para llenar, como si se lo contara a una amiga.</p></div></div></button>
+        <button class="gira" type="button"><div class="in"><div class="cara frente card"><div class="ico">🏠</div><h3>Quien no puede poner un local</h3><small>Toca para ver más</small></div><div class="cara atras card"><p>Vende desde su cocina, sin renta: para recoger o a domicilio cerca.</p></div></div></button>
+        <button class="gira" type="button"><div class="in"><div class="cara frente card"><img class="ilus" src="./img/pozole.png" alt="" style="max-width:110px"><h3>Quien solo vende en temporada</h3><small>Toca para ver más</small></div><div class="cara atras card"><p>Tamales el 2 de febrero, pozole el 15 de septiembre, romeritos y bacalao en Navidad.</p></div></div></button>
+        <button class="gira" type="button"><div class="in"><div class="cara frente card"><div class="ico">🧳</div><h3>Quien quiere probar lo de aquí</h3><small>Toca para ver más</small></div><div class="cara atras card"><p>Turistas y vecinos que buscan comida casera de verdad, no la versión de restaurante.</p></div></div></button>
       </div>
     </section>
 
@@ -115,9 +139,9 @@
         <div class="eyebrow">Cómo funciona</div>
         <h2>De «hago un pozole buenísimo» a un negocio, en minutos</h2>
         <div class="grid">
-          <div class="card"><div class="ico">💬</div><h3>1. Lo cuentas</h3><p>«Quiero vender hamburguesas los viernes y sábados…». El agente entiende productos, ingredientes, costos y horarios.</p></div>
-          <div class="card"><div class="ico">✅</div><h3>2. Confirmas en 4 pasos</h3><p>Negocio, productos, cuándo y cómo, precio. Lo que falta se marca en amarillo y el agente pregunta solo lo necesario.</p></div>
-          <div class="card"><div class="ico">🎁</div><h3>3. Recibes todo listo</h3><p>Menú con enlace, cartel cuadrado, ficha privada de costos, simulador de ventas, formulario de pedidos, panel de comandas y guía para publicar.</p></div>
+          <div class="card"><img class="ilus" src="./img/paso-cuenta.png" alt=""><h3>1. Lo cuentas</h3><p>«Quiero vender hamburguesas los viernes y sábados…». El agente entiende productos, ingredientes, costos y horarios.</p></div>
+          <div class="card"><img class="ilus" src="./img/paso-revisa.png" alt=""><h3>2. Confirmas en 4 pasos</h3><p>Negocio, productos, cuándo y cómo, precio. Lo que falta se marca en amarillo y el agente pregunta solo lo necesario.</p></div>
+          <div class="card"><img class="ilus" src="./img/compartir-moviles.png" alt="" style="max-width:150px"><h3>3. Lo compartes</h3><p>Menú con enlace corto y código QR, imagen y PDF para imprimir, cartel para anunciar, cuentas privadas, simulador de ventas, pedidos y guía para publicar.</p></div>
         </div>
       </div>
     </section>
@@ -146,7 +170,7 @@ recargo sobre costo: precio = costo × (1 + recargo)</pre>
           <div class="card"><h3>armar_menu_publico</h3><p>Menú sin costos ni domicilio, en un enlace que abre sin cuenta.</p></div>
           <div class="card"><h3>generar_cartel</h3><p>Cartel 1080×1080 con los mismos precios y horarios del menú.</p></div>
         </div>
-        <p>En la app, la pestaña <b>✦ Agente</b> muestra cada llamada con su entrada y su salida.</p>
+        <p>En la app, la pestaña <b>⚙️ Por dentro</b> muestra cada llamada con su entrada y su salida.</p>
       </div>
     </section>
 
@@ -161,6 +185,7 @@ recargo sobre costo: precio = costo × (1 + recargo)</pre>
         <div><b>16:25</b><span>Primera versión completa, probada en el navegador en tamaño celular, con 21 pruebas automáticas.</span></div>
         <div><b>16:39</b><span>Prueba real con Gemini: se encuentran y corrigen dos problemas. Se publican el repo y la app.</span></div>
         <div><b>Después</b><span>Guías con fuentes verificadas, documentación para estudiantes y esta página.</span></div>
+        <div><b>11 dic.</b><span>Versión 2 tras probarla como usuario: fuera el «código de demo» (ni Roberto lo entendía), registro ligero con WhatsApp, menos texto, enlace corto con QR, estilo «Mercado ilustrado» con ilustraciones hechas en ChatGPT y dominio propio: abretucocina.com.</span></div>
       </div>
       <p><a href="https://github.com/robertoazrael/abre-tu-cocina/blob/main/docs/como-se-construyo.md" target="_blank" rel="noopener">Lee cómo se construyó y las buenas prácticas para pedirle un sistema a un agente →</a></p>
     </section>
@@ -189,6 +214,10 @@ recargo sobre costo: precio = costo × (1 + recargo)</pre>
       <div class="eyebrow">Lo que sigue</div>
       <h2>Primero que arranquen; después, que se encuentren</h2>
       <p class="sub">Cuando muchas cocinas caseras tengan su menú, el siguiente paso es un <b>directorio de cocinas por ciudad</b>: «quiero el mejor pozole cerca de mí», con recomendaciones de vecinos. Y para quien ya recibe muchos pedidos vendrán asistentes que contesten mientras cocina, inventario y punto de venta. Pero todo empieza por lo básico: un buen menú, un precio con sustento y ganas de vender.</p>
+      <div class="grid">
+        <div class="card"><h3>Gratis para la cocina</h3><p>A cambio deja cómo le dicen y su WhatsApp o correo. Esos centavos de IA se pagan con un contacto que ya sabemos que cocina y quiere vender.</p></div>
+        <div class="card"><h3>El asistente de WhatsApp</h3><p>Cada menú también existe como datos (JSON) con un formato estable. Con eso, un asistente puede contestar «¿qué tienen hoy?» y tomar pedidos mientras la cocina trabaja. Es lo que se le puede ofrecer a quien ya vende.</p></div>
+      </div>
     </section>
 
     <section id="preguntas" class="banda" style="max-width:none">
@@ -229,6 +258,7 @@ recargo sobre costo: precio = costo × (1 + recargo)</pre>
 
     <script type="module">
       // ▶ Pon aquí el ID del video de YouTube cuando lo subas (lo que va después de "v=" en el enlace).
+      document.querySelectorAll('.gira').forEach((b) => b.addEventListener('click', () => b.classList.toggle('volteada')));
       const VIDEO_YOUTUBE = '';
 
       if (VIDEO_YOUTUBE) {

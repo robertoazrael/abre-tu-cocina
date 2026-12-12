@@ -239,6 +239,7 @@ const ilustracion = (nombre, emoji) => `<span class="ilus"><img src="/img/${nomb
 function vistaInicio() {
   app.innerHTML = `
     <section class="portada">
+      <img class="puesto" src="/img/puesto.png" alt="" width="345" height="174">
       <h1>De tu cocina <span class="resalta">a WhatsApp</span></h1>
       <ol class="tres-pasos">${PASOS_PORTADA.map(([n, e, t, s]) => `<li class="p-${n}">${ilustracion('paso-' + n, e)}<b>${t}</b><small>${s}</small></li>`).join('')}</ol>
       <ul class="entregas">${ENTREGAS.map(([n, e, t]) => `<li>${ilustracion('entrega-' + n, e)}<span>${t}</span></li>`).join('')}</ul>
@@ -748,7 +749,7 @@ function tabMenu(menu) {
   const corto = enlace.includes('/m/');
   const textoWA = `Mira el menú de ${menu.nombre} y haz tu pedido aquí 👇\n${enlace}`;
   return `<div class="tarjeta">
-    <h3>Comparte tu menú</h3>
+    <div class="cab-compartir"><img src="/img/compartir-moviles.png" alt="" width="84" height="85"><div><h3>Comparte tu menú</h3><p class="peq">Mándalo, guárdalo o imprímelo. Tus clientes piden desde ahí.</p></div></div>
     <div class="compartir">
       <a class="btn verde grande" href="https://wa.me/?text=${encodeURIComponent(textoWA)}" target="_blank" rel="noopener">💬 Mandar por WhatsApp</a>
       <button class="btn sec" data-a="imagen-menu">🖼️ Guardar imagen</button>

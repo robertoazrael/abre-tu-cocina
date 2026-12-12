@@ -19,7 +19,7 @@ Además incluye:
 
 > Proyecto creado durante el **Deskathon 2026** (tema: *Agentes para todos*). Todos los datos son ficticios.
 
-**Enlaces:** [App](https://abre-tu-cocina.netlify.app) · [Presentación del proyecto](https://abre-tu-cocina-proyecto.netlify.app) · [Arquitectura para estudiantes](docs/arquitectura.md) · [Cómo se construyó y buenas prácticas con agentes](docs/como-se-construyo.md)
+**Enlaces:** [App](https://abretucocina.com) · [Presentación del proyecto](https://abre-tu-cocina-proyecto.netlify.app) · [Arquitectura para estudiantes](docs/arquitectura.md) · [Cómo se construyó y buenas prácticas con agentes](docs/como-se-construyo.md)
 
 ## Créditos y transparencia
 

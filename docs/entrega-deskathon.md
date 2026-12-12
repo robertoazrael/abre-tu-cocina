@@ -24,7 +24,7 @@ Las cuentas las hace el código, no la IA. Los tres entregables salen del mismo 
 ## Enlaces
 
 - Repo: https://github.com/robertoazrael/abre-tu-cocina
-- Sitio: https://abre-tu-cocina.netlify.app (sin código usa el **modo de ejemplo**)
+- Sitio: https://abretucocina.com (también responde en abre-tu-cocina.netlify.app)
 - El jurado entra como cualquier persona: con «Arma tu menú» y un registro ligero (apodo + WhatsApp o correo; puede usar datos ficticios como 999 000 0000), o con un ejemplo, que no pide nada.
 
 ## Checklist de entrega

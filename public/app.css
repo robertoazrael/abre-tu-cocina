@@ -209,14 +209,13 @@ input:focus, select:focus, textarea:focus { border-color: var(--azul); box-shado
 .portada { text-align: center; margin: 4px 0 16px; }
 .portada h1 { font-size: 38px; line-height: 1.05; margin: 6px 0 16px; }
 .resalta { display: inline-block; background: var(--maiz); padding: 0 10px; border-radius: 12px; transform: rotate(-1.5deg); }
-.tres-pasos { list-style: none; padding: 0; margin: 0 0 14px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
-.tres-pasos li { border-radius: 18px; padding: 10px 4px 10px; color: #fff; position: relative; display: flex; flex-direction: column; align-items: center; border: 2px solid var(--tinta); box-shadow: 0 3px 0 var(--tinta); }
-.tres-pasos li b { font: 800 19px/1.1 var(--serif); }
-.tres-pasos li small { font-size: 12px; font-weight: 700; opacity: 0.95; }
-.tres-pasos .p-cuenta { background: var(--chile); }
-.tres-pasos .p-revisa { background: var(--maiz); color: var(--tinta); }
-.tres-pasos .p-comparte { background: #25a35a; }
-.tres-pasos li + li::before { content: '➜'; position: absolute; left: -14px; top: 36%; color: var(--azul); font-size: 18px; z-index: 1; }
+.portada .puesto { width: 62%; max-width: 230px; height: auto; display: block; margin: 0 auto -6px; }
+.tres-pasos { list-style: none; padding: 0; margin: 0 0 16px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.tres-pasos li { position: relative; display: flex; flex-direction: column; align-items: center; background: #fff; border: 2px solid var(--borde); border-radius: 18px; padding: 6px 4px 8px; box-shadow: var(--sombra); }
+.tres-pasos li b { font: 800 19px/1.1 var(--serif); color: var(--azul); margin-top: 4px; }
+.tres-pasos li small { font-size: 12px; font-weight: 700; color: var(--tinta2); }
+.tres-pasos .ilus { width: 100%; height: auto; aspect-ratio: 4 / 3; }
+.tres-pasos li + li::before { content: '➜'; position: absolute; left: -12px; top: 30%; color: var(--azul); font-size: 16px; font-weight: 900; z-index: 1; }
 .ilus { width: 72px; height: 72px; display: grid; place-items: center; position: relative; }
 .ilus img { width: 100%; height: 100%; object-fit: contain; position: absolute; inset: 0; }
 .ilus img + .emo { display: none; }
@@ -240,3 +239,7 @@ canvas.qr { width: min(260px, 100%); height: auto; display: block; margin: 8px a
 /* Aviso de privacidad */
 main.legal h3 { margin-top: 18px; color: var(--azul); }
 main.legal ul { padding-left: 20px; }
+.cab-compartir { display: flex; gap: 12px; align-items: center; }
+.cab-compartir img { width: 84px; height: auto; flex: none; }
+.cab-compartir h3 { margin: 0; color: var(--azul); font: 800 22px/1.1 var(--serif); }
+.cab-compartir p { margin: 2px 0 0; }

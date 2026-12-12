@@ -3,7 +3,7 @@
 Cada menú publicado con enlace corto también se puede leer como datos:
 
 ```
-GET https://abre-tu-cocina.netlify.app/m/<nombre>/menu.json
+GET https://abretucocina.com/m/<nombre>/menu.json
 ```
 
 Responde con CORS abierto (`access-control-allow-origin: *`) y caché de 60 s. La persona que cocina no ve este archivo; existe para que **otras herramientas** usen el menú real: por ejemplo, un asistente que conteste el WhatsApp de la cocina, un directorio de cocinas por ciudad o un punto de venta.

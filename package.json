@@ -7,7 +7,7 @@
   "scripts": {
     "dev": "node --env-file-if-exists=.env server/dev.mjs",
     "test": "node --test tests/*.test.mjs",
-    "sync:recursos": "cp public/lib/recursos.js presentacion/recursos.js",
+    "sync:recursos": "cp public/lib/recursos.js presentacion/recursos.js && mkdir -p presentacion/img && cp public/img/*.png presentacion/img/",
     "deploy:presentacion": "npm run sync:recursos && mkdir -p /tmp/sin-funciones && cd presentacion && netlify deploy --prod --no-build --dir . --functions /tmp/sin-funciones --skip-functions-cache --site e5be3366-f593-4338-ac63-94332f6b28c8",
     "deploy:app": "netlify deploy --prod --dir public --functions netlify/functions"
   },
