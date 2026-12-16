@@ -98,7 +98,9 @@ npm test                  # costos, privacidad del menú, agente, cuentas, enlac
 | `GEMINI_API_KEY` | Llave de Gemini. Sin ella, la app corre en modo de ejemplo. |
 | `GEMINI_MODEL` | Opcional; lista separada por comas con respaldo. Por defecto `gemini-flash-lite-latest,gemini-flash-latest,gemini-2.5-flash-lite`. |
 | `LIMITE_COCINAS` | Cocinas nuevas con IA por contacto registrado (2). |
-| `CLAVE_ADMIN` | Opcional. CSV de prospectos (`/api/prospectos?clave=…`) y llave nueva para quien perdió la suya (`scripts/llave-soporte.mjs`). |
+| `CLAVE_ADMIN` | Opcional. CSV de prospectos (`/api/prospectos?clave=…`) y cambio de correo para quien perdió el suyo (`scripts/cambiar-correo.mjs`). |
+| `RESEND_API_KEY` | Manda los códigos para entrar ([Resend](https://resend.com)). Sin ella nadie puede entrar ni registrarse, salvo en modo de ejemplo, donde no sale ningún correo. |
+| `CORREO_DE`, `CORREO_SOPORTE` | Opcionales. Remitente (`Abre tu Cocina <acceso@abretucocina.com>`) y a dónde llegan las peticiones de ayuda. |
 | `URL_PUBLICA`, `CONFIAR_PROXY`, `DATOS_DIR`, `PORT` | Solo fuera de Netlify. Ver [docs/mudanza.md](docs/mudanza.md). |
 | `MODO_EJEMPLO` | `1` fuerza el modo de ejemplo. |
 | `LIMITE_POR_IP`, `LIMITE_TOTAL` | Llamadas por IP cada 10 minutos (20) y tope por instancia (300). |
@@ -127,7 +129,7 @@ El mismo código corre en Netlify, en Docker o con `npm start`. Para cambiar de 
 - El relato admite hasta 1,200 caracteres y el registro hasta 120 KB. Se aceptan máximo 30 productos, 20 opciones y 12 ingredientes por producto. El agente da máximo 6 vueltas y cada corrida tiene un presupuesto de 24 s (`LIMITE_MS`) con modelos de respaldo si uno falla o se satura.
 - Protección de la cuota de IA: registro ligero, cupo por contacto, límite por IP y tope por instancia (en serverless, los dos últimos son de mejor esfuerzo). La cuenta de Google tiene además un tope de gasto.
 - El **menú público** pasa por `sanitizarMenu()`, que lo reconstruye campo por campo: lo que no es público se descarta. Con cuenta se guarda en el servidor con enlace corto; sin cuenta solo hay vista previa.
-- **Cuenta:** se entra con la llave de la cocina, no con el número. La CLABE es privada y solo se entrega al confirmar un pedido.
+- **Cuenta:** se entra con el correo y un código de 6 números, sin contraseña ([server/acceso.mjs](server/acceso.mjs)). Saber el número de una cocina no abre su cuenta. La CLABE es privada y solo se entrega al confirmar un pedido.
 - Los **pedidos** viven en el servidor ([server/pedidos.mjs](server/pedidos.mjs)): los precios se calculan ahí, solo los ve su dueña y al cerrar el día se borran teléfono, dirección y notas del cliente. El kit descargable conserva un panel local de comandas (`localStorage`).
 - La guía de higiene, permisos e impuestos es información general, no asesoría legal ni fiscal.
 - Fuera de alcance: cuentas de Meta, integración oficial con WhatsApp, anuncios pagados, cobros y scraping de precios.
@@ -141,7 +143,7 @@ public/            sitio estático (sin build)
   menu.html        menú público + pedidos + panel de comandas (autocontenido; también es el kit descargable)
   lib/             costos.js · esquema.js · cartel.js · imagen-menu.js · qr.js · ejemplos.js · recursos.js
 server/            agente.mjs (Gemini + herramientas) · ejemplo.mjs · http.mjs (rutas y límites)
-                   prospectos.mjs (cuentas y llave) · menus.mjs (enlaces cortos) · almacen.mjs (Blobs o archivos) · pedidos.mjs (pedidos y cierre del día) · avisos.mjs (notificaciones) · cocinas.mjs (cocina guardada) · servidor.mjs (servidor portátil)
+                   prospectos.mjs (cuentas) · acceso.mjs (código al correo) · correo.mjs (envío) · menus.mjs (enlaces cortos) · almacen.mjs (Blobs o archivos) · pedidos.mjs (pedidos y cierre del día) · avisos.mjs (notificaciones) · cocinas.mjs (cocina guardada) · servidor.mjs (servidor portátil)
 netlify/functions/ api.mjs → /api/* y /m/*
 tests/             node:test
 presentacion/      página de presentación del proyecto (sitio aparte, con formulario de contacto)

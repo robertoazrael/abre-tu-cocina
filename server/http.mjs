@@ -2,15 +2,17 @@
 //
 //   GET  /api/agente            estado: ¿hay IA?, cupo de cocinas
 //   POST /api/agente            corre el agente (entender | generar)
-//   POST /api/registro          cuenta nueva: alias + WhatsApp o correo → sesión y llave
-//   POST /api/entrar            entrar desde otro celular con la llave
-//   GET|POST /api/cuenta        ver o cambiar alias y contactos (encabezado x-sesion)
-//   POST /api/cuenta/llave      llave nueva (la anterior deja de servir)
+//   POST /api/codigo            manda un código de 6 números al correo (o al correo de la cuenta con ese WhatsApp)
+//   POST /api/entrar            con el código → sesión, o un «pase» si ese correo todavía no tiene cuenta
+//   POST /api/registro          cuenta nueva: pase + alias + WhatsApp → sesión
+//   POST /api/ayuda             ya no tengo ese correo: le escribe a soporte
+//   GET|POST /api/cuenta        ver o cambiar alias y WhatsApp (encabezado x-sesion)
+//   POST /api/cuenta/correo     cambiar el correo: primero { correo }, luego { correo, codigo } · /api/cuenta/no-fui-yo
 //   POST /api/cuenta/cerrar-otras · /api/cuenta/salir
 //   GET  /api/cocinas           mis cocinas, completas (solo su dueña)
 //   POST /api/cocina            guardar una cocina; si ya tenía enlace, su menú se actualiza solo
 //   POST /api/publicar          darle enlace corto a una cocina guardada (o a un ejemplo)
-//   POST /api/soporte/llave     llave nueva para quien perdió todo (encabezado x-clave-admin)
+//   POST /api/soporte/correo    cambiar el correo de quien perdió el suyo (encabezado x-clave-admin)
 //   GET  /api/pedidos           mis pedidos (?cocina=<id>&v=<última versión vista>) o cuántos hay en cada cocina
 //   POST /api/pedidos           cambiar estado, pagado, anotar, quedan, pausa, cerrar el día, avisos
 //   GET  /api/avisos            llave pública para las notificaciones del celular
@@ -29,8 +31,9 @@
 import { ejecutarAgente, MAX_REGISTRO_BYTES } from './agente.mjs';
 import { timingSafeEqual, createHash } from 'node:crypto';
 import {
-  registrar, entrar, salir, sesion, cerrarOtras, nuevaLlave, actualizarCuenta, datosCuenta, llavePorSoporte, normalizarWhatsApp, quedanCocinas, contarCocina, exportarCSV, LIMITE_COCINAS,
+  entrarConLlave, salir, sesion, cerrarOtras, actualizarCuenta, datosCuenta, normalizarWhatsApp, quedanCocinas, contarCocina, exportarCSV, LIMITE_COCINAS,
 } from './prospectos.mjs';
+import { pedirCodigo, entrarConCodigo, entrarConEnlace, registrarConPase, pedirCambioCorreo, confirmarCambioCorreo, pedirAyuda, cambiarPorSoporte, quitarCambio } from './acceso.mjs';
 import { misCocinas, guardarCocina, publicarCocina, cambiarContacto } from './cocinas.mjs';
 import { recibirPedido, recibirComprobante, avisarmeDe, verComprobante, verPedido, estadoPuesto, recibePedidos, pendientesPorCocina, verPuesto, accionPuesto } from './pedidos.mjs';
 import { llavePublica } from './avisos.mjs';
@@ -54,6 +57,8 @@ function limitar(ip, mapa = visitas, max = POR_IP) {
 const registrosPorIp = new Map();
 const publicacionesPorIp = new Map();
 const entradasPorIp = new Map();
+const codigosPorIp = new Map();
+const ayudasPorIp = new Map();
 const comprobantesPorIp = new Map();
 const guardadosPorCuenta = new Map();
 const pedidosPorIp = new Map();
@@ -89,13 +94,23 @@ async function leerJSON(req, max = MAX_REGISTRO_BYTES + 2000) {
 /** Dirección del sitio para identificarse ante los servicios de avisos: exigen https. */
 const sitioPublico = (url) => (url.protocol === 'https:' ? url.origin : 'https://abretucocina.com');
 
+/**
+ * Dirección para los enlaces que abren una cuenta. Sale de la configuración: si se tomara de la solicitud,
+ * alguien podría hacer que a ella le llegara un correo nuestro con un enlace a otra página.
+ */
+function direccionPropia(url, sitio) {
+  const d = process.env.URL_PUBLICA || sitio || (['localhost', '127.0.0.1'].includes(url.hostname) ? url.origin : '');
+  if (!d) console.warn('[acceso] falta URL_PUBLICA: los correos salen sin botón, solo con código.');
+  return d.replace(/\/+$/, '');
+}
+
 const hayIA = () => Boolean(process.env.GEMINI_API_KEY) && process.env.MODO_EJEMPLO !== '1';
 
 /**
  * @param {Request} req
  * @param {{ip?:string, plantilla?:()=>Promise<string>}} opciones  plantilla: cómo obtener menu.html
  */
-export async function manejar(req, { ip = 'local', plantilla } = {}) {
+export async function manejar(req, { ip = 'local', plantilla, sitio } = {}) {
   const url = new URL(req.url);
   const ruta = url.pathname.replace(/\/+$/, '') || '/';
   try {
@@ -143,7 +158,7 @@ export async function manejar(req, { ip = 'local', plantilla } = {}) {
     }
     if (ruta === '/api/pedidos') {
       const s = await sesion(token);
-      if (!s) return json(401, { error: 'Entra de nuevo con la llave de tu cocina.', registro: true });
+      if (!s) return json(401, { error: 'Entra de nuevo con tu correo.', registro: true });
       if (req.method === 'POST') return json(200, await accionPuesto(s, await leerJSON(req), sitioPublico(url)));
       if (req.method !== 'GET') return json(405, { error: 'Método no permitido' });
       const cocina = url.searchParams.get('cocina');
@@ -153,18 +168,27 @@ export async function manejar(req, { ip = 'local', plantilla } = {}) {
     // ---------- Cuenta ----------
     if (ruta === '/api/registro' && req.method === 'POST') {
       if (!limitar(ip, registrosPorIp, 10)) return json(429, { error: 'Demasiados registros desde aquí. Intenta más tarde.' });
-      const r = await registrar(await leerJSON(req));
-      if (!r.ok) return json(r.existe ? 409 : 400, { error: r.errores[0], errores: r.errores, existe: r.existe });
+      const r = await registrarConPase(await leerJSON(req));
+      if (!r.ok) return json(r.existe ? 409 : 400, { error: r.errores[0], errores: r.errores, existe: r.existe, conCorreo: r.conCorreo });
       return json(200, r);
     }
+    if (ruta === '/api/codigo' && req.method === 'POST') {
+      if (!limitar(ip, codigosPorIp, 12)) return json(429, { error: 'Pediste muchos códigos. Espera 10 minutos.' });
+      return json(200, await pedirCodigo(await leerJSON(req), direccionPropia(url, sitio)));
+    }
+    if (ruta === '/api/ayuda' && req.method === 'POST') {
+      if (!limitar(ip, ayudasPorIp, 3)) return json(429, { error: 'Ya recibimos tu mensaje. Te contestamos pronto.' });
+      return json(200, await pedirAyuda(await leerJSON(req)));
+    }
     if (ruta === '/api/entrar' && req.method === 'POST') {
-      if (!limitar(ip, entradasPorIp, 10)) return json(429, { error: 'Demasiados intentos. Espera 10 minutos.' });
-      const r = await entrar((await leerJSON(req))?.llave);
+      if (!limitar(ip, entradasPorIp, 30)) return json(429, { error: 'Demasiados intentos. Espera 10 minutos.' });
+      const e = await leerJSON(req);
+      const r = e?.llave ? await entrarConLlave(e.llave) : e?.enlace ? await entrarConEnlace(e.enlace) : await entrarConCodigo(e);
       return json(r.ok ? 200 : 401, r);
     }
     if (ruta.startsWith('/api/cuenta') || ruta === '/api/registro') {
       const s = await sesion(token);
-      if (!s) return json(401, { ok: false, error: 'Entra de nuevo con la llave de tu cocina.', registro: true });
+      if (!s) return json(401, { ok: false, error: 'Entra de nuevo con tu correo.', registro: true });
       if (req.method === 'GET') return json(200, { ok: true, ...datosCuenta(s.prospecto) });
       if (req.method !== 'POST') return json(405, { error: 'Método no permitido' });
       if (ruta === '/api/cuenta') {
@@ -173,7 +197,12 @@ export async function manejar(req, { ip = 'local', plantilla } = {}) {
         const menusCambiados = await cambiarContacto({ ...s, prospecto: r.prospecto }, r.whatsappAnterior, r.prospecto.whatsapp, normalizarWhatsApp);
         return json(200, { ok: true, ...datosCuenta(r.prospecto), menusCambiados });
       }
-      if (ruta === '/api/cuenta/llave') return json(200, { ok: true, llave: await nuevaLlave(s.clave) });
+      if (ruta === '/api/cuenta/correo') {
+        const e = await leerJSON(req);
+        if (!e?.codigo && !limitar(ip, codigosPorIp, 12)) return json(429, { error: 'Pediste muchos códigos. Espera 10 minutos.' });
+        return json(200, e?.codigo ? await confirmarCambioCorreo(s, e) : await pedirCambioCorreo(s, e));
+      }
+      if (ruta === '/api/cuenta/no-fui-yo') return json(200, { ok: true, ...datosCuenta(await quitarCambio(s.clave)) });
       if (ruta === '/api/cuenta/cerrar-otras') return json(200, { ok: true, hecho: (await cerrarOtras(s), true) });
       if (ruta === '/api/cuenta/salir') return json(200, { ok: true, hecho: (await salir(token), true) });
       return json(404, { error: 'No encontrado' });
@@ -182,7 +211,7 @@ export async function manejar(req, { ip = 'local', plantilla } = {}) {
     // ---------- Cocinas guardadas en la cuenta ----------
     if (ruta === '/api/cocinas' || ruta === '/api/cocina') {
       const s = await sesion(token);
-      if (!s) return json(401, { error: 'Entra de nuevo con la llave de tu cocina.', registro: true });
+      if (!s) return json(401, { error: 'Entra de nuevo con tu correo.', registro: true });
       if (ruta === '/api/cocinas' && req.method === 'GET') return json(200, { ok: true, cocinas: (await misCocinas(s)).map((c) => ({ ...c, url: c.slug ? `${url.origin}/m/${c.slug}` : null })) });
       if (ruta !== '/api/cocina' || req.method !== 'POST') return json(405, { error: 'Método no permitido' });
       if (!limitar(s.clave, guardadosPorCuenta, 300)) return json(429, { error: 'Vas muy rápido. Espera unos minutos.' });
@@ -211,11 +240,10 @@ export async function manejar(req, { ip = 'local', plantilla } = {}) {
       return json(200, { ok: true, slug: r.slug, url: `${url.origin}/m/${r.slug}` });
     }
 
-    // ---------- Soporte: llave nueva para quien perdió celular y llave (solo el dueño del proyecto) ----------
-    if (ruta === '/api/soporte/llave' && req.method === 'POST') {
+    // ---------- Soporte: cambiar el correo de quien perdió el suyo (solo el dueño del proyecto) ----------
+    if (ruta === '/api/soporte/correo' && req.method === 'POST') {
       if (!esAdmin(req.headers.get('x-clave-admin')) || !limitar(ip, entradasPorIp, 10)) return json(404, { error: 'No encontrado' });
-      const r = await llavePorSoporte((await leerJSON(req)) || {});
-      return r ? json(200, { ok: true, ...r }) : json(404, { error: 'No hay una cuenta con ese contacto.' });
+      return json(200, await cambiarPorSoporte((await leerJSON(req)) || {}));
     }
 
     // ---------- Resumen anónimo ----------
@@ -272,8 +300,8 @@ export async function manejar(req, { ip = 'local', plantilla } = {}) {
 
     return json(404, { error: 'No encontrado' });
   } catch (e) {
-    const status = e.status && e.status < 500 ? e.status : 500;
+    const status = e.status && (e.status < 500 || e.publico) ? e.status : 500;
     if (status === 500) console.error('[http]', e.message);
-    return json(status, { error: status === 500 ? 'Algo falló. Intenta de nuevo.' : e.message });
+    return json(status, { error: status === 500 ? 'Algo falló. Intenta de nuevo.' : e.message, ...e.extra });
   }
 }

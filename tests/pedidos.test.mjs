@@ -6,6 +6,7 @@ import { createPublicKey, randomUUID, verify } from 'node:crypto';
 import { manejar } from '../server/http.mjs';
 import { avisar, destinoValido, llavePublica } from '../server/avisos.mjs';
 import { leer } from '../server/almacen.mjs';
+import { abrirCuenta } from './ayuda/cuenta.mjs';
 
 let token, otra, cocina, slug;
 const llamar = async (ruta, cuerpo, t) => {
@@ -15,14 +16,15 @@ const llamar = async (ruta, cuerpo, t) => {
   try { d = JSON.parse(crudo); } catch {}
   return { status: r.status, d };
 };
+const post = async (ruta, c) => { const r = await llamar(ruta, c); return { status: r.status, ...r.d }; };
 const panel = async () => (await llamar(`/api/pedidos?cocina=${cocina}`, null, token)).d;
 const accion = (c) => llamar('/api/pedidos', { cocina, ...c }, token);
 let sabado; // el que ofrece el propio menú
 const pedido = (extra = {}) => ({ id: randomUUID(), nombre: 'Nora', tel: '999 000 0002', modo: 'domicilio', dir: 'Calle 1', dia: sabado, hora: '13:30', pago: 'efectivo', items: [{ id: 'gordita', opcion: 'Queso', cant: 2 }, { id: 'gordita', opcion: 'Rajas', cant: 1 }], ...extra });
 
 test('prepara una cocina publicada', async () => {
-  token = (await llamar('/api/registro', { alias: 'Lupita', whatsapp: '9990000001', acepta: true })).d.token;
-  otra = (await llamar('/api/registro', { alias: 'Otra', whatsapp: '9990000009', acepta: true })).d.token;
+  token = (await abrirCuenta(post, { alias: 'Lupita', whatsapp: '9990000001' })).token;
+  otra = (await abrirCuenta(post, { alias: 'Otra', whatsapp: '9990000009' })).token;
   cocina = randomUUID();
   const registro = {
     negocio: { nombre: 'Gorditas Lupita' }, horario: { tipo: 'semanal', dias: ['sábado'], horas: '10 a 2', zonaHoraria: 'America/Cancun' },
