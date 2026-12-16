@@ -127,7 +127,7 @@ export function modeloEjemplo({ accion, relato, contents, estado }) {
             faq,
             descripciones: reg.productos.map((p) => ({
               producto_id: p.id,
-              descripcion: p.descripcion || `${p.nombre} hecho en casa, como en las fiestas de la familia.`,
+              descripcion: p.descripcion || `${p.nombre} de casa, como en las fiestas de la familia.`,
               emoji: p.emoji || '🍽️',
             })),
           }),

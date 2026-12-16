@@ -1,12 +1,11 @@
 // Menús publicados con enlace corto: /m/<nombre>  y su JSON en /m/<nombre>/menu.json
-// El menú se guarda ya "sanitizado" (solo campos públicos). Todo menú recibe su enlace corto
-// automáticamente, con o sin registro: nadie debería ver ni mandar el enlace largo.
-// Dueño del enlace (solo él lo actualiza): su sesión de registro, o si no hay registro, la
-// "llave de dispositivo" anónima que el celular genera y guarda (x-dispositivo).
+// El menú se guarda ya "sanitizado" (solo campos públicos).
+// Dueño del enlace (solo él lo actualiza): la cuenta. Las cocinas de ejemplo no tienen cuenta: son de
+// la "llave de dispositivo" anónima que el celular genera y guarda (x-dispositivo).
 
 import { createHash } from 'node:crypto';
 import { sanitizarMenu, slugNegocio } from '../public/lib/esquema.js';
-import { leer, guardar, listar } from './almacen.mjs';
+import { leer, guardar, crear, listar } from './almacen.mjs';
 import { anotarMenu } from './prospectos.mjs';
 
 const MAX_MENUS_POR_CONTACTO = 6;
@@ -19,49 +18,62 @@ export function huellaDispositivo(llave) {
 }
 
 /**
- * @param {{menu:object, slugPedido?:string, ejemplo?:boolean}} datos
+ * ¿Este enlace es de quien lo pide?
+ * - De una cuenta: solo esa cuenta, y solo para la misma cocina (puede tener dos con el mismo nombre).
+ * - De un celular sin cuenta: ese celular. Al crear su cuenta, el enlace pasa a ser de la cuenta.
+ */
+export function esDeQuien(r, { sesion = null, dispositivo = null, cocina = null }) {
+  if (!r) return false;
+  if (r.dueno?.startsWith('disp:')) return Boolean(dispositivo) && r.dueno === dispositivo;
+  return Boolean(sesion) && r.dueno === sesion.clave && (!r.cocina || r.cocina === cocina);
+}
+
+/**
+ * @param {{menu:object, slugPedido?:string, ejemplo?:boolean, cocina?:string}} datos
  * @param {{sesion?:{clave:string, prospecto:object}|null, dispositivo?:string|null}} quien
  */
-export async function publicar({ menu, slugPedido, ejemplo = false }, { sesion = null, dispositivo = null }) {
+export async function publicar({ menu, slugPedido, ejemplo = false, cocina = null }, { sesion = null, dispositivo = null }) {
   const m = sanitizarMenu(menu);
   if (!m.nombre) return { ok: false, error: 'El menú no tiene nombre.' };
   if (!m.productos.length) return { ok: false, error: 'El menú no tiene productos con precio.' };
-  const clave = sesion?.clave || dispositivo;
-  if (!clave) return { ok: false, error: 'Falta identificar el dispositivo.' };
-  const esMio = (r) => r && ((sesion && r.dueno === sesion.clave) || (dispositivo && r.dispositivo === dispositivo));
+  const dueno = sesion?.clave || dispositivo;
+  if (!dueno) return { ok: false, error: 'Falta identificar el dispositivo.' };
+  const quien = { sesion, dispositivo, cocina };
 
   // Si ya tiene un enlace con ese nombre, se actualiza; si el nombre lo usa otra cocina, se agrega un número.
   // Las cocinas de ejemplo llevan "ejemplo-" para no apartar nombres reales.
   let base = slugNegocio(slugPedido || m.nombre);
   if (ejemplo && !base.startsWith('ejemplo-')) base = `ejemplo-${base}`.slice(0, 40);
   if (RESERVADOS.has(base)) base = `${base}-cocina`;
-  let slug = base;
-  for (let n = 2; n < 50; n++) {
-    const existente = await leer('menus', slug);
-    if (!existente || esMio(existente)) break;
-    slug = `${base}-${n}`;
-  }
-  const previo = await leer('menus', slug);
-  if (!previo) {
-    // Tope de menús nuevos por dueño (registro o dispositivo).
-    const propios = sesion ? sesion.prospecto.menus || [] : ((await leer('dispositivos', dispositivo))?.menus || []);
-    if (propios.length >= MAX_MENUS_POR_CONTACTO) return { ok: false, error: `Ya tienes ${MAX_MENUS_POR_CONTACTO} menús publicados.` };
-  }
+  const propios = sesion ? sesion.prospecto.menus || [] : ((await leer('dispositivos', dispositivo))?.menus || []);
   const ahora = new Date().toISOString();
-  await guardar('menus', slug, {
+  const ficha = (slug, previo) => ({
     menu: { ...m, slug, actualizado: ahora },
-    dueno: sesion?.clave || previo?.dueno || dispositivo,
-    dispositivo: dispositivo || previo?.dispositivo || null,
+    dueno,
+    cocina,
     ejemplo: Boolean(ejemplo),
     creado: previo?.creado || ahora,
     actualizado: ahora,
   });
-  if (sesion) await anotarMenu(sesion.clave, slug);
-  else {
-    const d = (await leer('dispositivos', dispositivo)) || { menus: [] };
-    d.menus = [...new Set([...d.menus, slug])].slice(-20);
-    await guardar('dispositivos', dispositivo, d);
+
+  let slug = null;
+  for (let n = 1; n < 100 && !slug; n++) {
+    const candidato = n === 1 ? base : `${base}-${n}`;
+    const previo = await leer('menus', candidato);
+    if (previo) {
+      if (!esDeQuien(previo, quien)) continue;
+      await guardar('menus', candidato, ficha(candidato, previo));
+      slug = candidato;
+    } else {
+      if (propios.length >= MAX_MENUS_POR_CONTACTO) return { ok: false, error: `Ya tienes ${MAX_MENUS_POR_CONTACTO} menús publicados.` };
+      // crear() falla si otra cocina tomó el nombre en este instante; entonces se prueba el siguiente.
+      if (await crear('menus', candidato, ficha(candidato))) slug = candidato;
+    }
   }
+  if (!slug) return { ok: false, error: 'Ese nombre está muy usado. Agrégale algo, como tu colonia.' };
+
+  if (sesion) await anotarMenu(sesion.clave, slug);
+  else if (!propios.includes(slug)) await guardar('dispositivos', dispositivo, { menus: [...propios, slug].slice(-20) });
   return { ok: true, slug };
 }
 
@@ -94,10 +106,9 @@ export async function resumen() {
   };
 }
 
-export async function obtener(slug) {
-  if (!/^[a-z0-9-]{1,60}$/.test(slug || '')) return null;
-  const r = await leer('menus', slug);
-  return r?.menu || null;
+/** { menu, dueno, cocina, ejemplo… } tal como está guardado, o null. */
+export async function obtenerFicha(slug) {
+  return /^[a-z0-9-]{1,60}$/.test(slug || '') ? leer('menus', slug) : null;
 }
 
 const esc = (t) => String(t ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -107,8 +118,8 @@ const esc = (t) => String(t ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
  * título y etiquetas Open Graph: así WhatsApp y Facebook muestran «Tortas El Güero» con lo
  * que vende y una imagen, en lugar de solo «Menú».
  */
-export function htmlMenu(plantilla, menu, origen = '') {
-  const datos = `<script>window.__MENU__=${JSON.stringify(menu).replace(/</g, '\\u003c')};</script>`;
+export function htmlMenu(plantilla, menu, origen = '', { pedidos = false } = {}) {
+  const datos = `<script>window.__MENU__=${JSON.stringify(menu).replace(/</g, '\\u003c')};${pedidos ? 'window.__PEDIDOS__=true;' : ''}</script>`;
   const titulo = `${menu.nombre} · Menú`;
   const lista = menu.productos.slice(0, 4).map((p) => `${p.emoji || ''} ${p.nombre} $${p.precio}`.trim()).join(' · ');
   const descripcion = [lista, menu.cuando].filter(Boolean).join(' — ').slice(0, 200);

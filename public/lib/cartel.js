@@ -103,7 +103,7 @@ export function dibujarCartel(canvas, spec) {
 
   // Productos
   const n = spec.lineas.length;
-  const altoFila = n === 1 ? 210 : n === 2 ? 175 : 140;
+  const altoFila = n === 1 ? 210 : n === 2 ? 175 : spec.mas ? 116 : 140; // con «y N más» se aprieta para que quepa el pie
   y += n === 1 ? 70 : 50;
   for (const l of spec.lineas) {
     const cy = y + altoFila / 2;
@@ -147,16 +147,23 @@ export function dibujarCartel(canvas, spec) {
   // Cuándo / entrega / contacto
   ctx.textAlign = 'center';
   const pie = [];
-  if (spec.cuando) pie.push({ t: '📅 ' + spec.cuando, peso: '700', tam: 40, color: p.tinta });
+  if (spec.mas) pie.push({ t: `…y ${spec.mas} más en el menú`, peso: '700', tam: 32, color: p.acento });
+  if (spec.cuando) pie.push({ t: spec.cuando, peso: '700', tam: 40, color: p.tinta });
   if (spec.entrega) pie.push({ t: spec.entrega, peso: '500', tam: 32, color: p.texto2 });
   const espacio = S - 60 - y;
   let yy = y + Math.max(40, (espacio - (pie.length * 52 + 110)) / 2) + 20;
   for (const f of pie) {
     ctx.fillStyle = f.color;
-    ctx.font = `${f.peso} ${f.tam}px ${SANS}`;
-    for (const ln of lineas(ctx, f.t, S - 2 * M).slice(0, 2)) {
+    // Si no cabe en dos renglones se achica la letra: nunca se corta («Aparta antes del…» sin la fecha).
+    let tam = f.tam;
+    let partes;
+    do {
+      ctx.font = `${f.peso} ${tam}px ${SANS}`;
+      partes = lineas(ctx, f.t, S - 2 * M);
+    } while (partes.length > 2 && (tam -= 2) >= 24);
+    for (const ln of partes.slice(0, 3)) {
       ctx.fillText(ln, S / 2, yy);
-      yy += f.tam + 14;
+      yy += tam + 14;
     }
   }
 

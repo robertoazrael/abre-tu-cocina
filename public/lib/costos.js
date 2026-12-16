@@ -59,7 +59,7 @@ export function costearProducto(p) {
   }
 
   const rendimientoOk = esNumero(p?.rendimiento) && p.rendimiento > 0;
-  if (!rendimientoOk) faltantes.push('Cuántas porciones salen por tanda (rendimiento)');
+  if (!rendimientoOk) faltantes.push('Cuántas porciones salen por tanda');
 
   const empaqueOk = esNumero(p?.empaque) && p.empaque >= 0;
   if (!empaqueOk) faltantes.push('Costo de empaque por porción (pon 0 si no usas)');

@@ -10,7 +10,7 @@ Responde con CORS abierto (`access-control-allow-origin: *`) y caché de 60 s. L
 
 ## Reglas del formato
 
-- **Solo datos públicos.** Nunca lleva costos, ingredientes con precio, margen ni domicilio. El servidor lo garantiza con `sanitizarMenu()` ([public/lib/esquema.js](../public/lib/esquema.js)), que reconstruye el objeto campo por campo y descarta lo demás.
+- **Solo datos públicos.** Nunca lleva costos, ingredientes con precio, margen, domicilio ni datos para transferir (CLABE, titular). El servidor lo garantiza con `sanitizarMenu()` ([public/lib/esquema.js](../public/lib/esquema.js)), que reconstruye el objeto campo por campo y descarta lo demás.
 - **Flexible para cualquier cocina.** Pozole por litro, tamales por docena, aguas por vaso, hamburguesas con extras: la `unidad`, la `categoria` y las `opciones` cubren los casos sin cambiar el formato.
 - **Estable.** Si un campo cambia de significado, sube `v`. Los campos nuevos se agregan sin romper a quien ya lee la versión 2.
 
@@ -38,6 +38,7 @@ Responde con CORS abierto (`access-control-allow-origin: *`) y caché de 60 s. L
   "contacto": "999 000 0000",
   "anticipacion": "Pide con 1 hora de anticipación",
   "pagos": ["efectivo", "transferencia"],
+  "efectivo": "cambio",
   "productos": [
     {
       "id": "torta-cubana",
@@ -68,6 +69,7 @@ Responde con CORS abierto (`access-control-allow-origin: *`) y caché de 60 s. L
 | `horario` | objeto | `tipo` (`semanal` o `temporada`), `dias`, `horas`, `fecha`, `apartarHasta` |
 | `entrega`, `recoger`, `domicilio`, `costoEnvio`, `notaEntrega` | | Cómo llega el pedido. `costoEnvio` es lo que paga el cliente |
 | `canal`, `contacto`, `anticipacion`, `pagos` | | Cómo pedir y pagar. `canal`: `whatsapp`, `instagram`, `facebook`, `telefono`, `otro` |
+| `efectivo` | texto | `cambio` (lleva cambio), `exacto` (pide el pago exacto) o vacío |
 | `productos[]` | lista (máx. 30) | `id`, `nombre`, `descripcion`, `emoji`, `unidad`, `precio`, `categoria`, `disponible`, `opciones[]` (`nombre`, `precioExtra`) |
 | `faq[]` | lista (máx. 5) | Preguntas frecuentes: `p`, `r` |
 | `estilo` | texto | Paleta del cartel |

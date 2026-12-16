@@ -1,0 +1,69 @@
+// Días de venta, horas y cuándo se puede pedir.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { leerHoras, leerFecha, completarHorario, diasParaPedir, horasTexto, fechaTexto, ahoraEn } from '../public/lib/ventas.js';
+import { bloqueosPublicar, normalizarRegistro, textoCuando } from '../public/lib/esquema.js';
+
+test('lee las horas como las dice la gente', () => {
+  const casos = { '6 a 10 pm': ['18:00', '22:00'], '10 a 2': ['10:00', '14:00'], '10 am a 2 pm': ['10:00', '14:00'], '10 de la mañana a 2 de la tarde': ['10:00', '14:00'], '7 a 11 am': ['07:00', '11:00'], '2 a 8 pm': ['14:00', '20:00'], '10:00 a 14:00': ['10:00', '14:00'], '1 a 5': ['13:00', '17:00'], '10 a 2 pm': ['10:00', '14:00'], 'de 8:30 am a 12:30 pm': ['08:30', '12:30'], '7 pm a 1 am': ['19:00', '01:00'], 'todo el día': ['00:00', '23:59'] };
+  for (const [t, [abre, cierra]] of Object.entries(casos)) assert.deepEqual(leerHoras(t), { abre, cierra }, t);
+  for (const t of ['', 'en la mañana', 'para vender el primero (un día antes del dos)']) assert.equal(leerHoras(t), null, t);
+  assert.equal(horasTexto({ abre: '18:00', cierra: '22:00' }), '6 a 10 pm');
+});
+
+test('lee la fecha y la pone en su próxima vez', () => {
+  assert.equal(leerFecha('1 de noviembre', '2026-12-13'), '2027-11-01');
+  assert.equal(leerFecha('primero de noviembre', '2026-06-01'), '2026-11-01');
+  assert.equal(leerFecha('Día de Muertos', '2026-12-13'), '2027-11-02');
+  assert.equal(leerFecha('cuando se pueda', '2026-12-13'), '');
+  assert.equal(fechaTexto({ desde: '2027-11-01', hasta: '2027-11-02', fecha: 'Día de Muertos' }), 'Día de Muertos · 1 al 2 de noviembre');
+  const h = completarHorario({ tipo: 'temporada', fecha: '15 de septiembre', apartarHasta: '12 de septiembre', horas: '2 a 8 pm' }, '2026-06-01');
+  assert.deepEqual([h.desde, h.cierranAntes, h.apartarHasta, h.abre], ['2026-09-15', 3, '12 de septiembre', '14:00']);
+  assert.deepEqual(completarHorario(h, '2026-06-01'), h, 'completar dos veces no cambia nada');
+});
+
+const sabados = (extra) => ({ tipo: 'semanal', dias: ['sábado'], abre: '10:00', cierra: '14:00', diasAntes: 2, horaPedidos: '09:00', ...extra });
+test('semanal: abre, cierra y pasa a la siguiente venta', () => {
+  // El 19 de diciembre de 2026 es sábado.
+  let r = diasParaPedir(sabados(), '2026-12-16T12:00');
+  assert.deepEqual(r.dias.map((d) => [d.dia, d.abierto, d.abre]), [['2026-12-19', false, '2026-12-17T09:00']], 'miércoles: queda en espera');
+  r = diasParaPedir(sabados(), '2026-12-17T09:00');
+  assert.equal(r.dias[0].abierto, true);
+  assert.deepEqual([r.dias[0].horas[0], r.dias[0].horas.at(-1), r.dias[0].horas.length], ['10:00', '14:00', 9]);
+  r = diasParaPedir(sabados(), '2026-12-19T12:10');
+  assert.equal(r.dias[0].horas[0], '12:30', 'ya no ofrece horas que pasaron');
+  r = diasParaPedir(sabados(), '2026-12-19T14:00');
+  assert.equal(r.dias[0].dia, '2026-12-26');
+  assert.equal(diasParaPedir(sabados({ cierranAntes: 1 }), '2026-12-19T09:00').dias[0].dia, '2026-12-26', 'si hay que pedir un día antes, el sábado ya no');
+});
+
+test('de noche: la venta que pasa de medianoche sigue abierta', () => {
+  const r = diasParaPedir(sabados({ abre: '18:00', cierra: '01:00' }), '2026-12-20T00:10');
+  assert.deepEqual([r.dias[0].dia, r.dias[0].horas], ['2026-12-19', ['00:30', '01:00']]);
+});
+
+test('temporada: no se piden pibes con un año de anticipación', () => {
+  const pib = { tipo: 'temporada', fecha: 'Día de Muertos', desde: '2027-11-01', abre: '10:00', cierra: '18:00', diasAntes: 15 };
+  assert.deepEqual(diasParaPedir(pib, '2026-12-13T20:00'), { dias: [], siguiente: { dia: '2027-11-01', abre: '2027-10-17T08:00' } });
+  assert.equal(diasParaPedir(pib, '2027-10-12T20:00').dias[0].abierto, false);
+  assert.equal(diasParaPedir(pib, '2027-10-20T20:00').dias[0].abierto, true);
+  assert.deepEqual(diasParaPedir(pib, '2027-11-01T18:30'), { dias: [], siguiente: null });
+});
+
+test('la hora es la de la cocina, no la del servidor', () => {
+  const f = new Date('2026-12-14T03:30:00Z');
+  assert.equal(ahoraEn('America/Cancun', f), '2026-12-13T22:30');
+  assert.equal(ahoraEn('no-existe', f), '2026-12-13T21:30');
+});
+
+test('no se publica sin horas, sin fecha o con la CLABE incompleta', () => {
+  const reg = normalizarRegistro({ negocio: { nombre: 'Pibes' }, horario: { tipo: 'temporada' }, pedido: { contacto: '9990000000', pagos: ['transferencia'], transferencia: { clabe: '03218000011835971', titular: 'X' } }, productos: [{ nombre: 'Pib', precioManual: 300 }] }).registro;
+  assert.deepEqual(bloqueosPublicar(reg).map((b) => b.campo), ['horario.desde', 'horario.abre', 'pedido.transferencia.clabe']);
+  assert.match(bloqueosPublicar(reg)[2].texto, /17 de 18/);
+  Object.assign(reg.horario, { desde: '2099-11-01', abre: '10:00', cierra: '18:00', fecha: 'Día de Muertos' });
+  reg.pedido.transferencia.clabe = '032180000118359719';
+  assert.deepEqual(bloqueosPublicar(reg), []);
+  assert.equal(textoCuando(reg), 'Para el Día de Muertos · 1 de noviembre · 10 am a 6 pm');
+  reg.horario.desde = '2020-11-01';
+  assert.match(bloqueosPublicar(reg)[0].texto, /ya pasó/);
+});

@@ -1,0 +1,16 @@
+# docker compose up -d --build   →  http://localhost:8080
+# Claves (GEMINI_API_KEY, CLAVE_ADMIN, URL_PUBLICA…) en .env, que no se sube al repositorio.
+services:
+  cocina:
+    build: .
+    restart: unless-stopped
+    # Solo en esta máquina: de cara a internet va un proxy con https (Caddy, Nginx, Cloudflare).
+    ports:
+      - '127.0.0.1:8080:8080'
+    env_file:
+      - path: .env
+        required: false
+    volumes:
+      - datos:/datos
+volumes:
+  datos:

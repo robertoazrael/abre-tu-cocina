@@ -3,12 +3,12 @@
 // Fase 1 "entender": relato → registro estructurado + faltantes + preguntas.
 // Fase 2 "generar": registro aprobado → precios, textos, menú público y cartel.
 
-import { normalizarRegistro, faltantesPublicacion, menuPublico, textoCuando, codificar, specCartel, ESTILOS_CARTEL } from '../public/lib/esquema.js';
+import { normalizarRegistro, faltantesPublicacion, menuPublico, textoCuando, codificar, specCartel, ESTILOS_CARTEL, PAGOS, MAX_PRODUCTOS } from '../public/lib/esquema.js';
 import { analizarProducto, mxn } from '../public/lib/costos.js';
 import { modeloEjemplo } from './ejemplo.mjs';
 
 export const MAX_RELATO = 1200;
-export const MAX_REGISTRO_BYTES = 20000;
+export const MAX_REGISTRO_BYTES = 120000;
 const MAX_VUELTAS = 6;
 
 // ---------- Declaraciones de herramientas (formato Gemini) ----------
@@ -33,6 +33,10 @@ const ESQ_PRODUCTO = S('OBJECT', {
     empaque: S('NUMBER', { nullable: true, description: 'MXN de empaque por porción. null si no lo dijo.' }),
     otrosCostos: S('NUMBER', { nullable: true, description: 'Gas/luz por tanda en MXN. null si no lo dijo.' }),
     precioManual: S('NUMBER', { nullable: true, description: 'Solo si la persona dijo a cuánto lo quiere vender.' }),
+    opciones: S('ARRAY', {
+      description: 'Variantes del mismo producto: rellenos, sabores o extras (máximo 20).',
+      items: S('OBJECT', { properties: { nombre: S('STRING'), precioExtra: S('NUMBER', { nullable: true, description: 'MXN que se suman al precio base. 0 si cuesta igual.' }) }, required: ['nombre'] }),
+    }),
   },
   required: ['nombre'],
 });
@@ -40,14 +44,14 @@ const ESQ_PRODUCTO = S('OBJECT', {
 const ESQ_REGISTRO = S('OBJECT', {
   properties: {
     negocio: S('OBJECT', {
-      properties: { nombre: S('STRING'), lema: S('STRING'), zona: S('STRING', { description: 'Colonia o ciudad general. NUNCA calle ni número.' }) },
+      properties: { nombre: S('STRING', { description: 'Si no lo dijo, uno sencillo con su comida, como «Gorditas caseras». NUNCA inventes el nombre de una persona.' }), lema: S('STRING'), zona: S('STRING', { description: 'Colonia o ciudad, SOLO si la persona la dijo; si no, cadena vacía. No pongas el país. NUNCA calle ni número.' }) },
     }),
     horario: S('OBJECT', {
       properties: {
         tipo: S('STRING', { enum: ['semanal', 'temporada'] }),
         dias: S('ARRAY', { items: S('STRING', { enum: ['lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado', 'domingo'] }) }),
-        horas: S('STRING', { description: 'Ej. "6 a 10 pm"' }),
-        fecha: S('STRING', { description: 'Solo temporada. Ej. "15 de septiembre"' }),
+        horas: S('STRING', { description: 'Solo horas. Ej. "6 a 10 pm". Vacío si no dijo a qué horas.' }),
+        fecha: S('STRING', { description: 'Solo temporada: el día en que entrega, con número y mes. Ej. "15 de septiembre". «Para el Día de Muertos, vendo el primero» es "1 de noviembre".' }),
         apartarHasta: S('STRING'),
       },
     }),
@@ -59,10 +63,10 @@ const ESQ_REGISTRO = S('OBJECT', {
         canal: S('STRING', { enum: ['whatsapp', 'instagram', 'facebook', 'telefono', 'otro'] }),
         contacto: S('STRING'),
         anticipacion: S('STRING'),
-        pagos: S('ARRAY', { items: S('STRING', { enum: ['efectivo', 'transferencia', 'tarjeta'] }) }),
+        pagos: S('ARRAY', { items: S('STRING', { enum: PAGOS }) }),
       },
     }),
-    productos: S('ARRAY', { items: ESQ_PRODUCTO, description: 'Máximo 3.' }),
+    productos: S('ARRAY', { items: ESQ_PRODUCTO, description: `Máximo ${MAX_PRODUCTOS}.` }),
   },
   required: ['negocio', 'productos'],
 });
@@ -146,9 +150,9 @@ const HERRAMIENTAS_GENERAR = [
 
 const SISTEMA_ENTENDER = `Eres el asistente de "Abre tu cocina": ayudas a personas sin experiencia en tecnología (mamás, abuelitas, tías que cocinan delicioso) a convertir su sazón en un negocio desde casa.
 Recibes un relato libre. Tu trabajo:
-1. Llama registrar_negocio con lo que la persona dijo. NO inventes costos, rendimientos, precios, teléfonos ni horarios: si no lo dijo, usa null o déjalo vacío. Sí puedes proponer nombre del negocio y descripciones si no los dio. Máximo 3 productos. Todo ingrediente que la persona mencione va en la lista aunque no diga su costo (con costo null): nunca lo omitas. Si un producto es "igual que otro pero con X", copia los ingredientes del otro y agrega X (costo null si no lo dijo). Ojo con el español de México: "me sale en", "me cuesta", "gasto" = COSTO (va en otrosCostos o en ingredientes, nunca en precioManual); "lo vendo en", "lo doy a", "lo quiero dar en", "cobro" = PRECIO de venta (precioManual). Si dice un costo total de la tanda sin desglosar, ponlo en otrosCostos y deja los ingredientes con costo null. Zona solo general (colonia/ciudad), nunca domicilio. Si el relato menciona una fecha especial (15 de septiembre, 2 de febrero, Navidad, Día de Muertos) usa horario.tipo = "temporada".
+1. Llama registrar_negocio con lo que la persona dijo. NO inventes costos, rendimientos, precios, teléfonos ni horarios: si no lo dijo, usa null o déjalo vacío. Tampoco inventes la zona. Sí puedes proponer descripciones y un nombre sencillo para el negocio, sin nombres de personas (no «Doña Lucha»), si no los dio. Máximo ${MAX_PRODUCTOS} productos. Si vende lo mismo de varios rellenos, guisos o sabores (tortas de jamón, de milanesa y de pastor; quesadillas de 10 guisados) es UN solo producto con opciones, no varios. Si dijo un precio para cada uno, precioManual es el más bajo y cada opción lleva en precioExtra la diferencia: de queso a 25 y de rajas a 28 → precioManual 25, queso 0, rajas 3. Si dijo a qué horas, cópialas siempre en horario.horas. Todo ingrediente que la persona mencione va en la lista aunque no diga su costo (con costo null): nunca lo omitas. Si un producto es "igual que otro pero con X", copia los ingredientes del otro y agrega X (costo null si no lo dijo). Ojo con el español de México: "me sale en", "me cuesta", "gasto" = COSTO (va en otrosCostos o en ingredientes, nunca en precioManual); "lo vendo en", "lo doy a", "lo quiero dar en", "cobro" = PRECIO de venta (precioManual). Si dice un costo total de la tanda sin desglosar, ponlo en otrosCostos y deja los ingredientes con costo null. Zona solo general (colonia/ciudad), nunca domicilio. Si el relato menciona una fecha especial (15 de septiembre, 2 de febrero, Navidad, Día de Muertos) usa horario.tipo = "temporada".
 2. Si registrar_negocio devuelve errores, corrige y vuelve a llamarlo.
-3. Llama calcular_costo para cada producto.
+3. Llama calcular_costo para cada producto, todos en la misma respuesta. Si son más de 6, solo para los 6 primeros.
 4. Llama pedir_datos con máximo 4 preguntas sobre lo que más afecta el precio o la publicación (costos faltantes, rendimiento, empaque, horario, contacto). Si das un ejemplo de teléfono usa siempre "999 000 0000", nunca un número que parezca real.
 5. Termina con UNA frase corta de ánimo en español de México, sin listas.`;
 
@@ -178,6 +182,17 @@ function crearHerramientas(estado) {
         errores.push('La zona parece un domicilio; usa solo colonia o ciudad.');
         registro.negocio.zona = '';
       }
+      // Una sola opción no es opción: es el producto mismo. Quitarla evita cobrar dos veces la diferencia.
+      for (const p of registro.productos) if (p.opciones.length === 1) p.opciones = [];
+      // En «horas» solo van horas: a veces el modelo mete ahí una explicación del día, y sale en el cartel.
+      if (!/\d|mañana|mediod[ií]a|tarde|noche|temprano|desayuno|comida|cena|todo el d[ií]a/i.test(registro.horario.horas)) registro.horario.horas = '';
+      // Si dijo a qué horas vende y el modelo no las copió, se le pide una vez que corrija.
+      if (!registro.horario.horas && RE_HORAS.test(estado.relato || '') && !estado.pidioHoras) {
+        estado.pidioHoras = true;
+        errores.push('La persona sí dijo a qué horas vende. Llama de nuevo registrar_negocio con los mismos datos y las horas en horario.horas.');
+      }
+      // Cuando no le dicen dónde, el modelo a veces contesta con el país: eso no es una colonia.
+      if (/^(m[eé]xico|rep[uú]blica mexicana)\.?$/i.test(registro.negocio.zona)) registro.negocio.zona = '';
       estado.registro = registro;
       return {
         ok: errores.length === 0,
@@ -307,9 +322,9 @@ function configRazonamiento(modelo) {
   return { thinkingLevel: 'low' };
 }
 
-async function llamarGemini({ apiKey, modelo, sistema, herramientas, contents, fetchImpl, timeoutMs, razonamiento = true }) {
+async function llamarGemini({ apiKey, modelo, sistema, herramientas, contents, fetchImpl, senal, razonamiento = true }) {
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelo)}:generateContent`;
-  const generationConfig = { temperature: 0.3, maxOutputTokens: 4096 };
+  const generationConfig = { temperature: 0.3, maxOutputTokens: 8192 };
   if (razonamiento) generationConfig.thinkingConfig = configRazonamiento(modelo);
   const res = await fetchImpl(url, {
     method: 'POST',
@@ -321,7 +336,7 @@ async function llamarGemini({ apiKey, modelo, sistema, herramientas, contents, f
       toolConfig: { functionCallingConfig: { mode: 'AUTO' } },
       generationConfig,
     }),
-    signal: AbortSignal.timeout(timeoutMs),
+    signal: senal,
   });
   if (!res.ok) {
     const cuerpo = await res.text().catch(() => '');
@@ -337,40 +352,70 @@ async function llamarGemini({ apiKey, modelo, sistema, herramientas, contents, f
   return { content, uso: data.usageMetadata, modelo: data.modelVersion || modelo };
 }
 
+const RE_HORAS = /\bde \d{1,2}(:\d\d)?[^.,;]{0,20}? a \d{1,2}\b|\b\d{1,2}(:\d\d)?\s*(am|pm|hrs|horas|de la (ma[ñn]ana|tarde|noche))\b/i;
 const REINTENTABLE = new Set([404, 408, 429, 500, 502, 503, 504]);
 const espera = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /**
  * Llama a Gemini con modelos de respaldo y un presupuesto total de tiempo.
+ * Si un modelo tarda más de RELEVO_MS, se le pregunta también al siguiente SIN cortar al primero: gana
+ * el que conteste antes. (Antes se esperaba 11 s a cada uno, en fila, y a veces se acababa el tiempo.)
  * Antes del primer éxito puede cambiar de modelo; después se queda en el mismo (las firmas de razonamiento son por modelo).
  */
-async function llamarConRespaldo(ctx, args) {
-  let ultimoError;
-  const candidatos = ctx.fijo ? [ctx.fijo, ctx.fijo] : ctx.modelos;
-  for (let i = 0; i < candidatos.length; i++) {
-    const modelo = candidatos[i];
-    const restante = ctx.limite - Date.now();
-    if (restante < 1500) break;
-    try {
-      const r = await llamarGemini({ ...args, modelo, timeoutMs: Math.min(ctx.fijo ? 15000 : 11000, restante), razonamiento: ctx.razonamiento });
-      ctx.fijo = modelo;
-      ctx.version = r.modelo;
-      ctx.intentos.push({ modelo, ok: true });
-      return r;
-    } catch (e) {
-      const status = e.status || (e.name === 'TimeoutError' || e.name === 'AbortError' ? 408 : 0);
-      ctx.intentos.push({ modelo, ok: false, status });
-      ultimoError = Object.assign(e, { status, upstream: true });
-      if (status === 400 && ctx.razonamiento && /thinking/i.test(e.detalle || '')) {
-        ctx.razonamiento = false;
-        i--;
-        continue;
+const RELEVO_MS = 5000;
+function llamarConRespaldo(ctx, args) {
+  const candidatos = ctx.fijo ? [ctx.fijo, ctx.fijo] : [...ctx.modelos];
+  const cortes = [];
+  return new Promise((ok, mal) => {
+    let vivos = 0;
+    let listo = false;
+    let reloj;
+    let ultimoError;
+    const terminar = (fn, valor) => {
+      listo = true;
+      clearTimeout(reloj);
+      cortes.forEach((c) => c.abort());
+      fn(valor);
+    };
+    const lanzar = async () => {
+      if (listo) return;
+      clearTimeout(reloj);
+      const restante = ctx.limite - Date.now();
+      if (!candidatos.length || restante < 1500) {
+        if (!vivos) terminar(mal, ultimoError || Object.assign(new Error('Sin tiempo para llamar a Gemini.'), { status: 504, upstream: true }));
+        return;
       }
-      if (!REINTENTABLE.has(status)) throw e;
-      await espera(400 + i * 300);
-    }
-  }
-  throw ultimoError || Object.assign(new Error('Sin tiempo para llamar a Gemini.'), { status: 504, upstream: true });
+      const modelo = candidatos.shift();
+      const corte = new AbortController();
+      cortes.push(corte);
+      vivos++;
+      reloj = setTimeout(lanzar, ctx.relevoMs);
+      const conRazonamiento = ctx.razonamiento;
+      try {
+        const r = await llamarGemini({ ...args, modelo, senal: AbortSignal.any([corte.signal, AbortSignal.timeout(restante)]), razonamiento: conRazonamiento });
+        if (listo) return;
+        ctx.fijo = modelo;
+        ctx.version = r.modelo;
+        ctx.intentos.push({ modelo, ok: true });
+        terminar(ok, r);
+      } catch (e) {
+        if (listo) return;
+        vivos--;
+        const status = e.status || (e.name === 'TimeoutError' || e.name === 'AbortError' ? 408 : 0);
+        ctx.intentos.push({ modelo, ok: false, status });
+        ultimoError = Object.assign(e, { status, upstream: true });
+        if (status === 400 && conRazonamiento && /thinking/i.test(e.detalle || '')) {
+          ctx.razonamiento = false;
+          candidatos.unshift(modelo);
+          return lanzar();
+        }
+        if (!REINTENTABLE.has(status)) return terminar(mal, e);
+        await espera(400);
+        lanzar();
+      }
+    };
+    lanzar();
+  });
 }
 
 // ---------- Bucle del agente ----------
@@ -383,7 +428,7 @@ export async function ejecutarAgente(entrada, opciones = {}) {
   const accion = entrada?.accion;
   if (accion !== 'entender' && accion !== 'generar') throw Object.assign(new Error('acción inválida'), { status: 400 });
 
-  const estado = { registro: null, preguntas: [], precios: null, menu: null, cartel: null };
+  const estado = { relato: entrada.relato, registro: null, preguntas: [], precios: null, menu: null, cartel: null };
   let mensajeUsuario;
 
   if (accion === 'entender') {
@@ -397,8 +442,11 @@ export async function ejecutarAgente(entrada, opciones = {}) {
     const { registro } = normalizarRegistro(entrada.registro);
     if (!registro.productos.length) throw Object.assign(new Error('Agrega al menos un producto.'), { status: 400 });
     estado.registro = registro;
+    // Al modelo no le mandamos su teléfono ni sus datos de cobro: no los necesita para escribir.
+    const { contacto, transferencia, ...pedido } = registro.pedido;
     const vista = {
       ...registro,
+      pedido: { ...pedido, tiene_contacto: Boolean(contacto) },
       productos: registro.productos.map(({ ingredientes, ...p }) => ({ ...p, ingredientes: ingredientes.length })),
     };
     mensajeUsuario = `Registro aprobado (los costos de ingredientes se omiten aquí):\n${JSON.stringify(vista)}\nCuándo: ${textoCuando(registro)}`;
@@ -409,7 +457,7 @@ export async function ejecutarAgente(entrada, opciones = {}) {
     .split(',')
     .map((m) => m.trim())
     .filter(Boolean);
-  const ctx = { modelos, fijo: null, version: null, limite: Date.now() + (opciones.limiteMs || 24000), razonamiento: true, intentos: [] };
+  const ctx = { modelos, fijo: null, version: null, limite: Date.now() + (opciones.limiteMs || 24000), razonamiento: true, relevoMs: opciones.relevoMs || RELEVO_MS, intentos: [] };
   const herramientas = accion === 'entender' ? HERRAMIENTAS_ENTENDER : HERRAMIENTAS_GENERAR;
   const sistema = accion === 'entender' ? SISTEMA_ENTENDER : SISTEMA_GENERAR;
   const impl = createHerramientasSafe(estado);
@@ -420,9 +468,19 @@ export async function ejecutarAgente(entrada, opciones = {}) {
 
   for (let vuelta = 0; vuelta < MAX_VUELTAS; vuelta++) {
     const t0 = Date.now();
-    const { content, uso } = modoEjemplo
-      ? modeloEjemplo({ accion, relato: entrada.relato, contents, estado })
-      : await llamarConRespaldo(ctx, { apiKey: opciones.apiKey, sistema, herramientas, contents, fetchImpl: opciones.fetchImpl || fetch });
+    let respuesta;
+    try {
+      respuesta = modoEjemplo
+        ? modeloEjemplo({ accion, relato: entrada.relato, contents, estado })
+        : await llamarConRespaldo(ctx, { apiKey: opciones.apiKey, sistema, herramientas, contents, fetchImpl: opciones.fetchImpl || fetch });
+    } catch (e) {
+      // Si ya entendió la cocina (o ya escribió los textos) y falla una vuelta posterior, se usa lo que hay:
+      // lo que falte lo completa el código o lo llena ella. No se tira el trabajo hecho.
+      const suficiente = accion === 'entender' ? estado.registro?.productos.length : acciones.some((a) => a.herramienta === 'redactar_textos' && a.ok);
+      if (!suficiente) throw e;
+      break;
+    }
+    const { content, uso } = respuesta;
     tokens += uso?.totalTokenCount || 0;
     contents.push({ role: 'model', parts: content.parts });
 

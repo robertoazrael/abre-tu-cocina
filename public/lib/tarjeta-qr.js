@@ -104,7 +104,7 @@ export function dibujarTarjetaQR(canvas, menu, enlace) {
   ctx.fillText(enlace.replace(/^https?:\/\//, ''), W / 2, yp, W - 120);
   ctx.fillStyle = P.tinta;
   ctx.font = TXT(700, 32);
-  const lineas = [menu.contacto ? `WhatsApp ${menu.contacto}` : '', menu.cuando ? `📅 ${menu.cuando}` : ''].filter(Boolean);
+  const lineas = [menu.contacto ? `WhatsApp ${menu.contacto}` : '', menu.cuando ? `🗓️ ${menu.cuando}` : ''].filter(Boolean);
   for (const l of lineas) {
     yp += 50;
     ctx.fillText(l, W / 2, yp, W - 120);

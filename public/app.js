@@ -6,7 +6,8 @@
 //
 // Ideas clave para quien estudia este archivo:
 // 1. Todo el estado vive en un objeto `E` que se guarda en localStorage. Si se
-//    recarga la página, la persona continúa donde iba.
+//    recarga la página, la persona continúa donde iba. Con cuenta, la cocina también
+//    se guarda en el servidor (subirCocina), que es quien actualiza el menú publicado.
 // 2. Los campos del formulario llevan `data-p="ruta.del.dato"` y `data-t` (tipo).
 //    Un solo listener de "input" escribe en E.registro con setPath(), así que
 //    agregar un campo nuevo es agregar el HTML con su data-p.
@@ -25,14 +26,17 @@
 
 import { analizarProducto, mxn, LIMITES, esNumero } from './lib/costos.js';
 import {
-  productoVacio, registroVacio, menuPublico, specCartel, textoCompartir, codificar, DIAS, PAGOS, NOMBRE_CANAL, MAX_PRODUCTOS, MAX_INGREDIENTES,
+  productoVacio, registroVacio, menuPublico, specCartel, textoCompartir, codificar, DIAS, PAGOS, NOMBRE_CANAL, MAX_PRODUCTOS, MAX_INGREDIENTES, MAX_OPCIONES, bloqueosPublicar, transferenciaLista,
 } from './lib/esquema.js';
+import { clabeValida, bancoDeClabe, soloDigitos } from './lib/clabe.js';
 import { EJEMPLOS } from './lib/ejemplos.js';
 import { dibujarCartel } from './lib/cartel.js';
 import { RECURSOS, listaRecursos } from './lib/recursos.js';
 import { dibujarImagenMenu } from './lib/imagen-menu.js';
 import { dibujarTarjetaQR } from './lib/tarjeta-qr.js';
 import { crearZip } from './lib/zip.js';
+import { abrirPuesto } from './puesto.js';
+import { completarHorario, diasParaPedir, ventanaPedidos, ahoraEn, momento, fechaLarga, fechaTexto } from './lib/ventas.js';
 
 // ---------------- Estado ----------------
 const CLAVE = 'abre-tu-cocina:v1';
@@ -42,11 +46,14 @@ const inicial = () => ({
   fase: 'inicio', relato: '', registro: null, preguntas: [], mensaje: '', paso: 0,
   acciones: { entender: null, generar: null }, pestana: 'menu', sim: { cant: {}, jornadas: null },
   ejemplo: false, // true si esta cocina salió de un ejemplo fijo (no gasta IA, no pide registro)
-  publicado: null, // { slug, url, firma } del enlace corto
+  publicado: null, // { slug, url } del enlace corto (en los ejemplos también `firma`)
+  cocinaId: null, // identificador de esta cocina en su cuenta
+  nube: null, // { version, firma } de lo último que el servidor guardó
 });
 let E = cargar();
 let servidor = { ia: false, cocinasMax: 2, modelo: '' };
-// Sesión del registro ligero: { token, alias, quedan }. Se guarda aparte del borrador.
+// Sesión de la cuenta: { token, alias, whatsapp, correo, quedan, tieneLlave, llave? }. Se guarda aparte del
+// borrador. `llave` solo está mientras ella no confirma que ya la guardó.
 const CLAVE_SESION = 'abre-tu-cocina:sesion';
 let sesion = (() => {
   try {
@@ -79,7 +86,10 @@ function cargar() {
   return inicial();
 }
 function guardar() {
+  // Las horas de venta son las de su celular, no las del servidor.
+  if (E.registro?.horario) E.registro.horario.zonaHoraria ||= Intl.DateTimeFormat().resolvedOptions().timeZone || '';
   localStorage.setItem(CLAVE, JSON.stringify(E));
+  programarSubida(6000); // por si se queda a medio escribir; al salir del campo se sube enseguida
 }
 
 // ---------------- Utilidades ----------------
@@ -112,11 +122,31 @@ async function copiar(texto) {
     ta.value = texto;
     document.body.appendChild(ta);
     ta.select();
-    document.execCommand('copy');
+    const ok = document.execCommand('copy');
     ta.remove();
+    if (!ok) {
+      // No se dice «Copiado» si no se copió: se deja el texto a la vista para copiarlo a mano.
+      const v = ventana(`<h3>Cópialo a mano</h3><p class="peq">Tu celular no nos dejó copiarlo. Deja el dedo sobre el texto y elige «Copiar».</p><div class="copiable a-mano">${h(texto)}</div>`);
+      getSelection().selectAllChildren(v.querySelector('.copiable'));
+      return;
+    }
   }
   toast('Copiado ✓');
 }
+
+/** Ventana sencilla encima de la pantalla, con su botón para cerrar. */
+function ventana(html, salir = 'Cerrar') {
+  const v = document.createElement('dialog');
+  v.className = 'ventana';
+  v.innerHTML = `${html}<form method="dialog"><button class="btn sec ancho">${salir}</button></form>`;
+  v.addEventListener('close', () => v.remove());
+  document.body.appendChild(v);
+  v.showModal();
+  return v;
+}
+
+/** Saca la llave aunque peguen el mensaje completo de WhatsApp (el campo junta los renglones: «…9P9GPara abrir»). */
+const buscarLlave = (t) => (/\b[a-z0-9]{4}-[a-z0-9]{4}-[a-z0-9]{4}/i.exec(t)?.[0] || t).trim();
 
 function descargar(nombre, blob) {
   const a = document.createElement('a');
@@ -143,7 +173,7 @@ async function estadoServidor() {
   }
   if (sesion?.token) {
     // Refresca cuántas cocinas le quedan; si la sesión ya no existe, se olvida.
-    const r = await fetch('/api/registro', { headers: { 'x-sesion': sesion.token } }).catch(() => null);
+    const r = await fetch('/api/cuenta', { headers: { 'x-sesion': sesion.token } }).catch(() => null);
     if (r?.status === 401) guardarSesion(null);
     else if (r?.ok) guardarSesion({ ...sesion, ...(await r.json()) });
   }
@@ -152,9 +182,9 @@ async function estadoServidor() {
 
 function pintarPastilla() {
   const p = document.getElementById('pastilla-modo');
-  p.className = 'pastilla' + (sesion ? ' ia' : ' oculto');
-  p.textContent = sesion ? `👋 ${sesion.alias}` : '';
-  p.title = sesion ? `Cocinas nuevas que te quedan: ${sesion.quedan ?? '?'}` : '';
+  p.className = 'pastilla' + (sesion ? ' ia' : '');
+  p.textContent = sesion ? `👋 ${sesion.alias}` : 'Entrar';
+  p.setAttribute('aria-label', sesion ? 'Mi cuenta' : 'Entrar a mi cuenta');
 }
 
 /** ¿Esta cocina usa la IA? Solo si el servidor la tiene y no es un ejemplo fijo. */
@@ -171,32 +201,130 @@ async function llamarAgente(cuerpo, { forzarEjemplo = false } = {}) {
   return datos;
 }
 
-/** Guarda el menú en el servidor para tener enlace corto (/m/nombre). Siempre, con o sin registro. */
+// ---------------- Guardar en la cuenta ----------------
+// Los ejemplos y los borradores sin cuenta viven solo en este celular.
+async function api(ruta, cuerpo, extra = {}) {
+  const r = await fetch(ruta, {
+    method: cuerpo ? 'POST' : 'GET',
+    headers: { 'content-type': 'application/json', 'x-dispositivo': LLAVE_DISPOSITIVO, ...(sesion?.token ? { 'x-sesion': sesion.token } : {}) },
+    body: cuerpo ? JSON.stringify(cuerpo) : undefined,
+    ...extra,
+  });
+  const d = await r.json().catch(() => ({}));
+  return { status: r.status, ok: r.ok, d };
+}
+
+// Un borrador en blanco no se sube: llenaría la cuenta de cocinas sin nombre.
+const conAlgo = (r) => Boolean(r?.negocio.nombre.trim() || r?.productos.some((p) => p.nombre.trim()));
+const seGuarda = () => Boolean(sesion?.token && E.registro && !E.ejemplo && (E.cocinaId || conAlgo(E.registro)));
+const hayCambios = () => seGuarda() && E.nube?.firma !== JSON.stringify(E.registro);
+let relojSubida;
+let subiendo = null;
+function programarSubida(ms) {
+  if (!hayCambios()) return;
+  pintarNube('Guardando…');
+  clearTimeout(relojSubida);
+  relojSubida = setTimeout(subirCocina, ms);
+}
+function pintarNube(texto, alerta = false) {
+  const n = document.getElementById('nube');
+  n.textContent = texto;
+  n.className = 'nube' + (alerta ? ' alerta' : '');
+}
+
+/** Sube la cocina si cambió. Devuelve true si el servidor ya tiene lo último. */
+function subirCocina(opciones = {}) {
+  clearTimeout(relojSubida);
+  subiendo = (subiendo || Promise.resolve()).then(() => subirAhora(opciones));
+  return subiendo;
+}
+async function subirAhora({ keepalive = false } = {}) {
+  if (!seGuarda()) return false;
+  if (!hayCambios()) return true;
+  const e = E; // si abre otra cocina mientras sube, el resultado es de esta
+  e.cocinaId ||= crypto.randomUUID ? crypto.randomUUID() : LLAVE_DISPOSITIVO.slice(0, 8) + Date.now().toString(16).padStart(24, '0');
+  const firma = JSON.stringify(e.registro);
+  let res;
+  try {
+    res = await api('/api/cocina', { id: e.cocinaId, registro: e.registro, version: e.nube?.version || 0, slug: e.publicado?.slug }, { keepalive: keepalive && firma.length < 50000 });
+  } catch {
+    pintarNube('Sin internet: guardado en este celular', true);
+    return false;
+  }
+  const { status, d } = res;
+  if (status === 401) {
+    guardarSesion(null);
+    pintarNube('Entra a tu cuenta para guardar', true);
+    return false;
+  }
+  if (status === 409 && d.cocina) {
+    ponerCocina(e, { ...d.cocina, url: d.url });
+    if (E === e) {
+      guardarLocal();
+      pintarNube('Guardado ✓');
+      render();
+      toast('Esta cocina se cambió en otro celular. Te mostramos lo más nuevo.');
+    }
+    return false;
+  }
+  if (!res.ok) {
+    pintarNube(d.error || 'No se pudo guardar', true);
+    return false;
+  }
+  e.nube = { version: d.version, firma };
+  e.publicado = d.slug ? { slug: d.slug, url: d.url } : null;
+  if (E !== e) return true;
+  guardarLocal();
+  if (d.pendientes?.length) pintarNube(`Guardado, pero tu menú sigue como estaba: ${d.pendientes[0].toLowerCase()}`, true);
+  else if (hayCambios()) programarSubida(400);
+  else pintarNube(d.slug ? 'Guardado ✓ Tu menú ya está al día' : 'Guardado ✓');
+  return true;
+}
+const guardarLocal = () => localStorage.setItem(CLAVE, JSON.stringify(E));
+
+/** Pone en `e` una cocina tal como la tiene el servidor. */
+function ponerCocina(e, c) {
+  Object.assign(e, { registro: c.registro, cocinaId: c.id, nube: { version: c.version, firma: JSON.stringify(c.registro) }, publicado: c.slug ? { slug: c.slug, url: c.url } : null, ejemplo: false });
+}
+function abrirCocina(c) {
+  const e = inicial();
+  ponerCocina(e, c);
+  e.fase = c.slug ? 'resultados' : 'entrevista';
+  E = e;
+  guardarLocal();
+  render();
+}
+
+// Si cierra o cambia de aplicación a medio cambio, se sube en ese momento.
+document.addEventListener('visibilitychange', () => document.visibilityState === 'hidden' && subirCocina({ keepalive: true }));
+window.addEventListener('online', () => subirCocina());
+
+/** Da enlace corto (/m/nombre). Con cuenta: la cocina guardada. Ejemplos: el menú de muestra. */
 let publicando = null;
-async function publicarMenu({ silencioso = false } = {}) {
-  if (publicando) return publicando;
-  publicando = publicarMenuAhora({ silencioso }).finally(() => (publicando = null));
+function publicarMenu(opciones = {}) {
+  publicando ||= publicarMenuAhora(opciones).finally(() => (publicando = null));
   return publicando;
 }
-async function publicarMenuAhora({ silencioso }) {
+async function publicarMenuAhora({ silencioso = false }) {
   const menu = menuActual();
   if (!menu.productos.length) return null;
   const firma = JSON.stringify(menu);
-  if (E.publicado?.firma === firma) return E.publicado;
+  if (enlaceListo(menu)) return E.publicado;
+  const e = E;
   try {
-    const r = await fetch('/api/publicar', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-dispositivo': LLAVE_DISPOSITIVO, ...(sesion?.token ? { 'x-sesion': sesion.token } : {}) },
-      body: JSON.stringify({ menu, slug: E.publicado?.slug, ejemplo: E.ejemplo === true }),
-    });
-    const d = await r.json();
+    if (!e.ejemplo) {
+      if (!sesion?.token) return null; // la pantalla le ofrece crear su cuenta
+      if (!(await subirCocina())) throw new Error('No pudimos guardar tu cocina. Revisa tu internet.');
+      if (e.publicado) return e.publicado;
+    }
+    const r = await api('/api/publicar', e.ejemplo ? { menu, slug: e.publicado?.slug, ejemplo: true } : { cocina: e.cocinaId });
     if (r.status === 401) guardarSesion(null);
-    if (!r.ok) throw new Error(d.error);
-    E.publicado = { slug: d.slug, url: d.url, firma };
-    guardar();
-    return E.publicado;
-  } catch (e) {
-    if (!silencioso) toast(e.message || 'No se pudo crear tu enlace');
+    if (!r.ok) throw new Error(r.d.error);
+    e.publicado = { slug: r.d.slug, url: r.d.url, ...(e.ejemplo ? { firma } : {}) };
+    if (E === e) guardarLocal();
+    return e.publicado;
+  } catch (err) {
+    if (!silencioso) toast(err.message || 'No se pudo crear tu enlace');
     return null;
   }
 }
@@ -213,27 +341,36 @@ function menuActual() {
 function enlaceLargo(menu = menuActual()) {
   return `${location.origin}/menu.html#m=${codificar(menu)}`;
 }
-/** Enlace para pedir: el corto si ya está publicado y al día; si no, el largo. */
+/** ¿El enlace corto ya sirve? Con cuenta, el servidor lo mantiene al día; en un ejemplo, solo si no cambió. */
+function enlaceListo(menu = menuActual()) {
+  // Un enlace hecho antes de las cuentas (sin `nube`) ya no se actualiza solo: primero hay que crear la cuenta, que lo conserva.
+  return Boolean(E.publicado && (E.ejemplo ? E.publicado.firma === JSON.stringify(menu) : E.nube));
+}
+/** Enlace para pedir: el corto si ya existe; si no, el largo. */
 function enlaceMenu(menu = menuActual()) {
-  if (E.publicado && E.publicado.firma === JSON.stringify(menu)) return E.publicado.url;
-  return enlaceLargo(menu);
+  return enlaceListo(menu) ? E.publicado.url : enlaceLargo(menu);
 }
 /** Enlace para poner en textos que la persona copia: solo el corto. */
 function enlaceTexto(menu = menuActual()) {
   const e = enlaceMenu(menu);
   return e.includes('/m/') ? e : '(aquí va tu enlace: créalo en «Compartir»)';
 }
-function bloqueosGenerar() {
-  const b = [];
-  const r = E.registro;
-  if (!r.negocio.nombre) b.push('Ponle nombre a tu negocio');
-  if (!r.productos.length) b.push('Agrega al menos un producto');
-  r.productos.forEach((p, i) => {
-    if (!p.nombre) b.push(`Ponle nombre al producto ${i + 1}`);
-    const a = analizarProducto(p, r.meta);
-    if (!a.precioVenta) b.push(`Pon precio a «${p.nombre || 'producto ' + (i + 1)}» o completa su costo`);
-  });
-  return b;
+const bloqueosGenerar = () => bloqueosPublicar(E.registro, { ejemplo: E.ejemplo });
+
+/** Lleva a la persona al dato que falta, en lugar de dejarle un botón apagado. */
+function irAlDato(campo) {
+  campo = { 'horario.horas': 'horario.abre', 'horario.fecha': 'horario.desde' }[campo] || campo;
+  E.fase = 'entrevista';
+  E.paso = etapaDeCampo(campo);
+  guardar();
+  render();
+  const i = campo.match(/^productos\.(\d+)\.precioManual$/)?.[1];
+  const destino = i !== undefined ? document.getElementById(`precio-${i}`) : document.querySelector(`[data-p="${campo}"]`);
+  if (i === undefined && destino) enfocar(`[data-p="${campo}"]`);
+  else destino?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  const marco = destino?.closest('.tarjeta');
+  marco?.classList.add('mira');
+  setTimeout(() => marco?.classList.remove('mira'), 2600);
 }
 
 // ---------------- Router de vistas ----------------
@@ -245,8 +382,11 @@ function render({ mantenerScroll = false } = {}) {
   if (E.fase === 'inicio') vistaInicio();
   else if (E.fase === 'trabajando') vistaTrabajando();
   else if (E.fase === 'registro') vistaRegistro();
+  else if (E.fase === 'entrar') vistaEntrar();
+  else if (E.fase === 'cuenta') vistaCuenta();
   else if (E.fase === 'entrevista') vistaEntrevista();
   else if (E.fase === 'resultados') vistaResultados();
+  else if (E.fase === 'puesto') vistaPuesto();
   window.scrollTo(0, mantenerScroll ? y : 0);
 }
 
@@ -287,6 +427,7 @@ function vistaInicio() {
       <div class="peq" style="text-align:right"><span id="cuenta">${E.relato.length}</span>/1200</div>
       <div id="err"></div>
       <button class="btn prim ancho grande" data-a="entender">Arma tu menú →</button>
+      <p class="centro" style="margin:12px 0 0"><button class="btn-txt" data-a="a-mano">Prefiero llenarlo yo</button></p>
       <p class="peq centro">Gratis · Sin instalar nada</p>
     </div>
     <div class="tarjeta suave">
@@ -316,16 +457,17 @@ function vistaRegistro() {
         <input type="text" name="alias" maxlength="40" autocomplete="nickname" placeholder="Ej. Doña Lupe, Tortas El Güero" value="${h(E._alias || '')}">
         <small>No tiene que ser tu nombre completo. Como te conoce tu clientela.</small></label>
       <label class="campo"><span>Tu WhatsApp</span>
-        <input type="tel" name="whatsapp" inputmode="tel" autocomplete="tel" maxlength="20" placeholder="10 dígitos"></label>
+        <input type="tel" name="whatsapp" inputmode="tel" autocomplete="tel" maxlength="20" placeholder="10 dígitos">
+        <small>Para que te lleguen los pedidos. Antes de publicar decides qué número sale en tu menú.</small></label>
       <label class="campo"><span>o tu correo</span>
         <input type="text" name="correo" inputmode="email" autocomplete="email" maxlength="120" placeholder="Si prefieres no dar tu WhatsApp"></label>
-      <label class="casilla"><input type="checkbox" name="acepta"> Leí y acepto el <a href="/privacidad.html" target="_blank" rel="noopener">aviso de privacidad</a>.</label>
+      <label class="casilla"><input type="checkbox" name="acepta"> Leí y acepto el <a href="/privacidad" target="_blank" rel="noopener">aviso de privacidad</a> y las <a href="/terminos" target="_blank" rel="noopener">condiciones del servicio</a>.</label>
       <label class="casilla"><input type="checkbox" name="aceptaContacto"> Quiero que me avisen de herramientas nuevas para mi cocina.</label>
       <div id="err"></div>
       <button class="btn prim ancho grande" type="submit">Seguir →</button>
       <p class="peq centro">Con cada WhatsApp o correo puedes armar ${servidor.cocinasMax || 2} cocinas. Puedes corregirlas las veces que quieras.</p>
     </form>
-    <p class="centro"><button class="btn-txt" data-a="ir-ejemplos">Mejor ver un ejemplo primero</button></p>`;
+    <p class="centro"><button class="btn-txt" data-a="ir-entrar">Ya tengo cuenta</button> · <button class="btn-txt" data-a="ir-ejemplos">Ver un ejemplo primero</button></p>`;
   document.getElementById('form-registro').addEventListener('submit', registrarme);
 }
 
@@ -339,8 +481,15 @@ async function registrarme(ev) {
   try {
     const r = await fetch('/api/registro', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(datos) });
     const d = await r.json();
+    if (r.status === 409) {
+      boton.disabled = false;
+      document.getElementById('err').innerHTML = `<div class="error-caja">${h(d.error)}<div class="botones" style="margin-top:8px"><button type="button" class="btn sec chico" data-a="ir-entrar">Entrar con mi llave</button></div></div>`;
+      return;
+    }
     if (!r.ok) throw new Error(d.error);
-    guardarSesion({ token: d.token, alias: d.alias, quedan: d.quedan });
+    const { ok, ...cuenta } = d;
+    guardarSesion(cuenta);
+    if (E.registro && !E.ejemplo && !E.registro.pedido.contacto && datos.whatsapp) E.registro.pedido.contacto = datos.whatsapp;
     avisarProspecto(datos);
     const despues = E._despues;
     E._despues = null;
@@ -363,11 +512,131 @@ async function registrarme(ev) {
   }
 }
 
-/** Copia del registro a Netlify Forms (aviso por correo al dueño del proyecto). Si falla, no pasa nada. */
+/** Copia del registro a Netlify Forms (aviso por correo al dueño del proyecto). Fuera de Netlify no hace nada. */
 function avisarProspecto(d) {
   const cuerpo = new URLSearchParams({ 'form-name': 'prospecto', alias: d.alias || '', whatsapp: d.whatsapp || '', correo: d.correo || '', novedades: d.aceptaContacto ? 'sí' : 'no' });
   fetch('/', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: cuerpo }).catch(() => {});
 }
+
+// ---------------- 1c. Entrar y Mi cuenta ----------------
+// Se entra con la llave de la cocina, no con el número: el número está a la vista en su menú.
+function vistaEntrar() {
+  app.innerHTML = `
+    <h2 style="margin-top:12px">Entra a tu cocina</h2>
+    <p class="sub">Usa la llave que te dimos cuando abriste tu cuenta.</p>
+    <form class="tarjeta" id="form-entrar" novalidate>
+      <label class="campo"><span>🔑 Tu llave</span>
+        <input type="text" name="llave" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="600" placeholder="ABCD-EFGH-2345" value="${h(llavePendiente)}"></label>
+      <div id="err"></div>
+      <button class="btn prim ancho grande" type="submit">Entrar →</button>
+    </form>
+    <div class="tarjeta suave peq"><b>¿No encuentras tu llave?</b><br>Búscala en tu WhatsApp: escribe «llave» en el buscador. Si todavía tienes abierta tu cocina en otro celular, ahí puedes sacar una nueva en «Mi cuenta». Si perdiste las dos cosas, <a href="/privacidad.html#contacto" target="_blank" rel="noopener">escríbenos</a>.</div>
+    <p class="centro"><button class="btn-txt" data-a="ir-registro">Todavía no tengo cuenta</button></p>`;
+  document.querySelector('#form-entrar [name="llave"]').addEventListener('input', (ev) => {
+    const llave = buscarLlave(ev.target.value);
+    if (ev.target.value.length > 20 && llave.length === 14) ev.target.value = llave;
+  });
+  document.getElementById('form-entrar').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const boton = ev.target.querySelector('button[type=submit]');
+    boton.disabled = true;
+    const r = await api('/api/entrar', { llave: new FormData(ev.target).get('llave') }).catch(() => ({ d: { error: 'No pudimos conectarnos. Revisa tu internet.' } }));
+    if (!r.ok) {
+      boton.disabled = false;
+      document.getElementById('err').innerHTML = `<div class="error-caja">${h(r.d.error || 'No pudimos entrar.')}</div>`;
+      return;
+    }
+    llavePendiente = '';
+    const { ok, ...cuenta } = r.d;
+    guardarSesion(cuenta);
+    await trasEntrar();
+  });
+}
+let llavePendiente = '';
+
+/** Al entrar: si traía un borrador propio, se conserva; si no, se abre su cocina más reciente. */
+async function trasEntrar() {
+  const borrador = E.registro && !E.ejemplo && E.registro.productos.length;
+  const { d } = await api('/api/cocinas').catch(() => ({ d: {} }));
+  const cocinas = d.cocinas || [];
+  if (!borrador && cocinas.length) return abrirCocina(cocinas[0]);
+  if (borrador) {
+    E.fase = E.publicado || E.acciones.generar ? 'resultados' : 'entrevista';
+    await subirCocina();
+  } else E.fase = 'inicio';
+  guardar();
+  render();
+}
+
+const textoLlave = (llave) => `🔑 Llave de mi cocina (${sesion.alias}): ${llave}\nPara abrir mi cuenta en otro celular: ${location.origin}/#llave=${llave}\nNo compartir: quien la tenga puede cambiar mi menú y mis datos de cobro.`;
+
+/** Tarjeta para guardar la llave. Se queda a la vista hasta que ella dice que ya la guardó. */
+function tarjetaLlave() {
+  if (!sesion) return '';
+  if (sesion.llave)
+    return `<div class="tarjeta llave" id="tarjeta-llave"><h3>🔑 Guarda la llave de tu cocina</h3>
+      <p class="peq">Si pierdes tu celular o cambias de número, con ella recuperas todo. No se la des a nadie que no sea de tu confianza.</p>
+      <div class="llave-num">${h(sesion.llave)}</div>
+      <div class="botones"><a class="btn verde chico" href="https://wa.me/${sesion.whatsapp || ''}?text=${encodeURIComponent(textoLlave(sesion.llave))}" target="_blank" rel="noopener">💬 Mandármela por WhatsApp</a><button class="btn sec chico" data-a="copiar-llave">Copiar</button></div>
+      <p style="margin:10px 0 0"><button class="btn-txt" data-a="llave-guardada">Ya la guardé ✓</button></p></div>`;
+  if (!sesion.tieneLlave)
+    return `<div class="tarjeta llave"><h3>🔑 Tu cocina todavía no tiene llave</h3><p class="peq">Sin ella, si pierdes este celular no podrás entrar a tu cocina.</p><button class="btn prim chico" data-a="nueva-llave">Sacar mi llave</button></div>`;
+  return '';
+}
+
+async function vistaCuenta() {
+  if (!sesion) {
+    E.fase = 'entrar';
+    return render();
+  }
+  app.innerHTML = `
+    <h2 style="margin-top:12px">Mi cuenta</h2>
+    ${tarjetaLlave()}
+    <div class="tarjeta"><h3>Mis cocinas</h3><div id="mis-cocinas"><p class="peq">Buscando…</p></div></div>
+    <form class="tarjeta" id="form-cuenta" novalidate>
+      <h3>Mis datos</h3>
+      <label class="campo"><span>¿Cómo te dicen?</span><input type="text" name="alias" maxlength="40" value="${h(sesion.alias)}"></label>
+      <label class="campo"><span>Tu WhatsApp</span><input type="tel" name="whatsapp" inputmode="tel" maxlength="20" value="${h((sesion.whatsapp || '').replace(/^52(?=\d{10}$)/, ''))}"><small>¿Cambiaste de número? Ponlo aquí y también cambia en tus menús.</small></label>
+      <label class="campo"><span>Tu correo</span><input type="text" name="correo" inputmode="email" maxlength="120" value="${h(sesion.correo)}"></label>
+      <label class="casilla"><input type="checkbox" name="aceptaContacto" ${sesion.aceptaContacto ? 'checked' : ''}> Avísenme de herramientas nuevas para mi cocina.</label>
+      <div id="err"></div>
+      <button class="btn prim ancho" type="submit">Guardar mis datos</button>
+    </form>
+    <div class="tarjeta"><h3>Seguridad</h3>
+      ${sesion.tieneLlave && !sesion.llave ? '<button class="btn sec ancho" data-a="nueva-llave">🔑 Sacar una llave nueva</button><p class="peq">La llave anterior deja de servir.</p>' : ''}
+      <button class="btn sec ancho" data-a="cerrar-otras">📵 Cerrar mi cuenta en los demás celulares</button>
+      <button class="btn sec ancho" data-a="salir" style="margin-top:8px">Salir en este celular</button>
+    </div>
+    <p class="centro"><button class="btn-txt" data-a="volver-cocina">← Volver</button></p>`;
+  document.getElementById('form-cuenta').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const f = new FormData(ev.target);
+    await subirCocina();
+    const r = await api('/api/cuenta', { alias: f.get('alias'), whatsapp: f.get('whatsapp'), correo: f.get('correo'), aceptaContacto: f.get('aceptaContacto') === 'on' }).catch(() => ({ d: {} }));
+    if (!r.ok) {
+      document.getElementById('err').innerHTML = `<div class="error-caja">${h(r.d.error || 'No pudimos guardar. Revisa tu internet.')}</div>`;
+      return;
+    }
+    const { ok, menusCambiados, ...cuenta } = r.d;
+    guardarSesion({ ...sesion, ...cuenta });
+    if (menusCambiados) {
+      // El servidor cambió el número en sus cocinas: se trae la que está abierta.
+      const c = (await api('/api/cocinas')).d.cocinas?.find((x) => x.id === E.cocinaId);
+      if (c) ponerCocina(E, c);
+      guardarLocal();
+    }
+    toast(menusCambiados ? 'Listo: tu número nuevo ya está en tu menú' : 'Datos guardados ✓');
+    render();
+  });
+  const { d } = await api('/api/cocinas').catch(() => ({ d: {} }));
+  const caja = document.getElementById('mis-cocinas');
+  if (!caja) return;
+  misCocinas = d.cocinas || [];
+  caja.innerHTML = misCocinas.length
+    ? misCocinas.map((c) => `<div class="fila-cocina"><div><b>${h(c.registro.negocio.nombre || 'Sin nombre')}</b><span class="peq">${c.slug ? h(c.url.replace(/^https?:\/\//, '')) : 'Todavía sin enlace'}</span></div><button class="btn sec chico" data-a="abrir-cocina" data-id="${h(c.id)}">${c.id === E.cocinaId ? 'Seguir' : 'Abrir'}</button></div>`).join('')
+    : '<p class="peq">Todavía no tienes cocinas guardadas.</p>';
+}
+let misCocinas = [];
 
 function mostrarSinCupo(msg) {
   document.getElementById('err').innerHTML = `<div class="error-caja">${h(msg || `Ya armaste tus ${servidor.cocinasMax || 2} cocinas con este contacto. Puedes seguir corrigiéndolas, o usar otro número.`)}
@@ -389,22 +658,28 @@ const PASOS_GENERAR = [
   ['Haciendo tu cartel', 'generar_cartel'],
 ];
 let temporizador;
+let turno = 0; // si ella decide no esperar, la respuesta que llegue tarde ya no cambia nada
 function vistaTrabajando(pasos = E._pasos || PASOS_ENTENDER) {
   app.innerHTML = `
     <h2 style="margin-top:20px">${pasos === PASOS_GENERAR ? 'Preparando tu menú y tu cartel…' : 'Conociendo tu cocina…'}</h2>
     <p class="sub">Tarda unos segundos.</p>
-    <div class="tarjeta"><ul class="pasos-agente">${pasos.map((p, i) => `<li data-i="${i}"><span class="giro" style="visibility:hidden"></span><span>${p[0]}</span></li>`).join('')}</ul></div>`;
+    <div class="tarjeta"><ul class="pasos-agente">${pasos.map((p, i) => `<li data-i="${i}"><span class="giro" style="visibility:hidden"></span><span>${p[0]}</span></li>`).join('')}</ul></div>
+    ${pasos === PASOS_ENTENDER && !E.ejemplo ? '<div class="centro" id="sin-esperar" hidden><p>Está tardando más de lo normal.</p><button class="btn sec" data-a="no-esperar">Mejor lo lleno yo</button><p class="peq">No se pierde lo que escribiste.</p></div>' : ''}`;
   let i = 0;
+  let vueltas = 0;
   const marcar = () => {
     app.querySelectorAll('.pasos-agente li').forEach((li, k) => {
       li.className = k < i ? 'hecho' : k === i ? 'activo' : '';
-      li.querySelector('.giro').style.visibility = k === i ? 'visible' : 'hidden';
-      if (k < i) li.querySelector('.giro').outerHTML = '<span>✓</span>';
+      const giro = li.querySelector('.giro');
+      if (!giro) return; // ya tiene su ✓
+      giro.style.visibility = k === i ? 'visible' : 'hidden';
+      if (k < i) giro.outerHTML = '<span>✓</span>';
     });
   };
   marcar();
   clearInterval(temporizador);
   temporizador = setInterval(() => {
+    if (++vueltas === 7) document.getElementById('sin-esperar')?.removeAttribute('hidden');
     if (i < pasos.length - 1) {
       i++;
       marcar();
@@ -427,10 +702,15 @@ async function entender() {
   E.fase = 'trabajando';
   E._pasos = PASOS_ENTENDER;
   vistaTrabajando(PASOS_ENTENDER);
+  const mio = ++turno;
   try {
     const r = await llamarAgente({ accion: 'entender', relato });
-    E.publicado = null;
+    if (mio !== turno) return;
+    // Si venía de un intento fallido, es la misma cocina; si no, es una nueva.
+    if (!E.pendiente) Object.assign(E, { publicado: null, cocinaId: null, nube: null });
+    E.pendiente = false;
     E.registro = r.registro;
+    if (!E.ejemplo && !E.registro.pedido.contacto && sesion?.whatsapp) E.registro.pedido.contacto = sesion.whatsapp.replace(/^52(?=\d{10}$)/, '');
     E.preguntas = r.preguntas || [];
     E.mensaje = r.mensaje || '';
     E.acciones = { entender: { modo: r.modo, modelo: r.modelo, tokens: r.tokens, lista: r.acciones, intentos: r.intentos }, generar: null };
@@ -439,6 +719,7 @@ async function entender() {
     E.sim = { cant: {}, jornadas: null };
     guardar();
   } catch (e) {
+    if (mio !== turno) return;
     if (e.registro) {
       // La sesión caducó o no existe: pedir el registro y seguir.
       guardarSesion(null);
@@ -453,25 +734,38 @@ async function entender() {
     }
     // La IA no respondió: NO se cambia su historia por un guion. Se queda su texto
     // y llena su menú a mano en los mismos 4 pasos.
-    E.registro = registroVacio();
-    E.preguntas = [];
-    E.mensaje = `${e.message} Tu texto: «${relato.slice(0, 220)}${relato.length > 220 ? '…' : ''}»`;
-    E.acciones = { entender: null, generar: null };
-    E.paso = 0;
-    E.fase = 'entrevista';
-    E.publicado = null;
+    llenarConRelato();
     guardar();
     render();
     return;
   } finally {
-    clearInterval(temporizador);
+    if (mio === turno) clearInterval(temporizador);
   }
   render();
 }
 
+/** La ayuda falló o tardó: llena a mano, con su texto a la vista en cada paso y opción de intentar otra vez. */
+function llenarConRelato() {
+  const { cocinaId, nube, publicado } = E;
+  empezarAMano();
+  if (E.pendiente) Object.assign(E, { cocinaId, nube, publicado });
+  E.pendiente = true;
+}
+
+/** El otro camino: llenar todo a mano, con un producto en blanco listo para escribir. */
+function empezarAMano() {
+  const registro = registroVacio();
+  registro.productos.push(productoVacio(0));
+  if (sesion?.whatsapp) registro.pedido.contacto = sesion.whatsapp.replace(/^52(?=\d{10}$)/, '');
+  Object.assign(E, { registro, preguntas: [], mensaje: '', acciones: { entender: null, generar: null }, paso: 0, fase: 'entrevista', publicado: null, cocinaId: null, nube: null, ejemplo: false, sim: { cant: {}, jornadas: null } });
+}
+
 async function generar() {
   const bloqueos = bloqueosGenerar();
-  if (bloqueos.length) return toast(bloqueos[0]);
+  if (bloqueos.length) {
+    toast(bloqueos[0].texto);
+    return irAlDato(bloqueos[0].campo);
+  }
   E.fase = 'trabajando';
   E._pasos = PASOS_GENERAR;
   vistaTrabajando(PASOS_GENERAR);
@@ -482,7 +776,7 @@ async function generar() {
     } catch (e) {
       // Si la IA falla al escribir los anuncios, usamos textos sencillos hechos con SUS datos
       // (mismas herramientas y cuentas). Aquí no se inventa nada: el registro ya lo aprobó ella.
-      if (e.registro || !usaIA()) throw e;
+      if (!usaIA()) throw e;
       r = await llamarAgente({ accion: 'generar', registro: E.registro }, { forzarEjemplo: true });
       r.mensaje = 'Listo. Te escribimos textos sencillos; puedes cambiarlos cuando quieras.';
     }
@@ -490,6 +784,7 @@ async function generar() {
     E.acciones.generar = { modo: r.modo, modelo: r.modelo, tokens: r.tokens, lista: r.acciones, intentos: r.intentos, mensaje: r.mensaje };
     E.fase = 'resultados';
     E.pestana = 'menu';
+    E.pendiente = false;
     guardar();
     await publicarMenu({ silencioso: true });
   } catch (e) {
@@ -507,6 +802,7 @@ async function generar() {
 const ETAPAS = ['Tu negocio', 'Tus productos', 'Cuándo y cómo', 'Tu precio'];
 function etapaDeCampo(campo = '') {
   if (campo.startsWith('negocio')) return 0;
+  if (campo.endsWith('.precioManual')) return 3;
   if (campo.startsWith('productos')) return 1;
   if (campo.startsWith('meta') || campo.includes('precio')) return 3;
   return 2;
@@ -515,13 +811,9 @@ function etapaDeCampo(campo = '') {
 function vistaEntrevista() {
   const r = E.registro;
   const paso = E.paso;
-  const preguntas = E.preguntas.filter((q) => etapaDeCampo(q.campo) === paso);
-  const burbuja =
-    paso === 0 && E.mensaje
-      ? `<div class="burbuja"><span class="quien">✦ Tu ayudante</span>${h(E.mensaje)}${preguntasHtml(E.preguntas)}</div>`
-      : preguntas.length
-        ? `<div class="burbuja"><span class="quien">✦ Me falta saber</span>${preguntasHtml(preguntas)}</div>`
-        : '';
+  const burbuja = E.pendiente
+    ? `<div class="burbuja"><span class="quien">✦ Lo que nos contaste</span>«${h(E.relato.trim())}»<p class="peq" style="margin:8px 0">No alcanzamos a leerlo, pero no se perdió. Puedes ir llenando tu menú o intentar de nuevo.</p><button class="btn sec chico" data-a="reintentar">Que lo lean otra vez</button></div>`
+    : paso === 0 && E.mensaje ? `<div class="burbuja"><span class="quien">✦ Tu ayudante</span>${h(E.mensaje)}</div>` : '';
   let cuerpo = '';
   if (paso === 0) cuerpo = pasoNegocio(r);
   if (paso === 1) cuerpo = pasoProductos(r);
@@ -538,30 +830,32 @@ function vistaEntrevista() {
   actualizarDerivados();
 }
 
-function preguntasHtml(lista) {
+/** Cada pregunta del ayudante aparece junto al campo donde se contesta, no en una lista aparte. */
+function preguntasDe(...inicios) {
+  const lista = E.preguntas.filter((q) => inicios.some((i) => q.campo === i || q.campo.startsWith(i + '.')));
   if (!lista.length) return '';
-  return `<ul>${lista.map((q) => `<li>${h(q.pregunta)}${q.ejemplo ? ` <em>Ej. ${h(q.ejemplo)}</em>` : ''}</li>`).join('')}</ul>`;
+  return `<div class="burbuja chica"><span class="quien">✦ Me falta saber</span><ul>${lista.map((q) => `<li>${h(q.pregunta)}${q.ejemplo ? ` <em>Ej. ${h(q.ejemplo)}</em>` : ''}</li>`).join('')}</ul></div>`;
 }
 
 function pintarPieEntrevista() {
   const ultimo = E.paso === 3;
-  const bloqueos = ultimo ? bloqueosGenerar() : [];
   pie.innerHTML = `<div class="acciones-fijas">
-    ${ultimo && bloqueos.length ? `<div class="aviso-gen" id="aviso-gen">${h(bloqueos[0])}</div>` : '<div class="aviso-gen" id="aviso-gen"></div>'}
+    <div class="aviso-gen" id="aviso-gen"></div>
     <div class="dentro">
       <button class="btn sec" data-a="atras">${E.paso === 0 ? 'Inicio' : '← Atrás'}</button>
-      ${ultimo ? `<button class="btn prim" data-a="generar" id="btn-generar" ${bloqueos.length ? 'disabled' : ''}>Generar mis 3 entregables ✦</button>` : `<button class="btn prim" data-a="siguiente">Siguiente →</button>`}
+      ${ultimo ? `<button class="btn prim" data-a="generar">${E.publicado || E.acciones.generar ? 'Ver mi menú' : 'Armar mi menú'} →</button>` : `<button class="btn prim" data-a="siguiente">Siguiente →</button>`}
     </div></div>`;
 }
 
-const campo = (ruta, etiqueta, { tipo = 'text', ayuda = '', ph = '', falta = false, dinero = false, max = 80 } = {}) => {
+const campo = (ruta, etiqueta, { tipo = 'text', ayuda = '', ph = '', falta = false, dinero = false, max = 80, min = '' } = {}) => {
   const v = getPath(E.registro, ruta);
-  const input = `<input type="${tipo === 'n' ? 'number' : tipo}" ${tipo === 'n' ? 'inputmode="decimal" step="any" min="0"' : `maxlength="${max}"`} data-p="${ruta}" data-t="${tipo === 'n' ? 'n' : 's'}" value="${val(v)}" placeholder="${h(ph)}">`;
+  const input = `<input type="${tipo === 'n' ? 'number' : tipo === 'clabe' ? 'text' : tipo}" ${tipo === 'clabe' ? 'inputmode="numeric" autocomplete="off" ' : ''}${tipo === 'n' ? 'inputmode="decimal" step="any" min="0"' : `maxlength="${max}"`}${min ? ` min="${min}"` : ''} data-p="${ruta}" data-t="${tipo === 'n' ? 'n' : 's'}" value="${val(v)}" placeholder="${h(ph)}">`;
   return `<label class="campo ${falta && (v === null || v === '' || v === undefined) ? 'falta' : ''}"><span>${etiqueta}</span>${dinero ? `<div class="dinero">${input}</div>` : input}${ayuda ? `<small>${ayuda}</small>` : ''}</label>`;
 };
 
 function pasoNegocio(r) {
   return `<div class="tarjeta">
+    ${preguntasDe('negocio')}
     ${campo('negocio.nombre', 'Nombre de tu negocio', { ph: 'Ej. Patio Burger', falta: true, max: 50 })}
     ${campo('negocio.lema', 'Frase corta (opcional)', { ph: 'Ej. Receta de la abuela', max: 80, ayuda: 'Si la dejas vacía, te proponemos una.' })}
     ${campo('negocio.zona', 'Colonia o ciudad', { ph: 'Ej. Centro, Mérida', max: 60, ayuda: '🔒 No pongas tu calle ni número: tu domicilio no se publica.' })}
@@ -570,21 +864,32 @@ function pasoNegocio(r) {
 
 function pasoProductos(r) {
   return `${r.productos.map((p, i) => tarjetaProducto(p, i)).join('')}
-    ${r.productos.length < MAX_PRODUCTOS ? `<button class="btn sec ancho" data-a="agregar-producto">+ Agregar producto (máx. ${MAX_PRODUCTOS})</button>` : ''}`;
+    ${r.productos.length < MAX_PRODUCTOS ? `<button class="btn sec ancho" data-a="agregar-producto">+ Agregar producto</button>` : ''}`;
 }
 
 function tarjetaProducto(p, i) {
   const b = `productos.${i}`;
   return `<div class="tarjeta">
+    ${preguntasDe(b)}
     <div class="producto-cab">
       <label class="campo emoji-in"><span>Ícono</span><input type="text" data-p="${b}.emoji" data-t="s" value="${val(p.emoji)}" maxlength="8" placeholder="🍽️"></label>
       <label class="campo" style="flex:1"><span>Producto ${i + 1}</span><input type="text" data-p="${b}.nombre" data-t="s" value="${val(p.nombre)}" maxlength="40" placeholder="Ej. Pozole rojo"></label>
     </div>
     ${campo(`${b}.descripcion`, 'Descripción (opcional)', { max: 120, ph: 'Una línea que antoje' })}
     <label class="campo"><span>Se vende por</span><select data-p="${b}.unidad" data-t="s">${['pieza', 'orden', 'litro', 'medio litro', 'docena', 'kilo', 'vaso', 'porción'].map((u) => `<option ${p.unidad === u ? 'selected' : ''}>${u}</option>`).join('')}</select></label>
-    <div class="tanda">
-      <b>🧺 Una tanda (lo que preparas de una vez)</b>
-      <p class="peq" style="margin:-4px 0 8px">Pon cuánto te cuesta lo que usas de cada ingrediente en esa tanda.</p>
+    <details class="opciones" ${p.opciones?.length ? 'open' : ''}>
+      <summary>¿Tienes de varios? <span class="peq">Rellenos, guisos o sabores</span></summary>
+      <p class="peq">Ej. de queso, de pollo, de rajas. Si no cuestan lo mismo, al final pones el precio de cada uno.</p>
+      ${(p.opciones || []).map((o, k) => `
+        <div class="ing">
+          <input type="text" data-p="${b}.opciones.${k}.nombre" data-t="s" value="${val(o.nombre)}" maxlength="40" placeholder="Ej. De queso">
+          <button class="quitar" data-a="quitar-op" data-i="${i}" data-k="${k}" aria-label="Quitar">×</button>
+        </div>`).join('')}
+      ${(p.opciones || []).length < MAX_OPCIONES ? `<button class="btn-txt" data-a="agregar-op" data-i="${i}">+ Agregar uno</button>` : ''}
+    </details>
+    <details class="tanda" id="tanda-${i}" ${p.ingredientes.length || p.rendimiento !== null || E._costo === i ? 'open' : ''}>
+      <summary>🧺 ¿Cuánto te cuesta hacerlo? <span class="peq">Opcional</span></summary>
+      <p class="peq" style="margin:6px 0 8px">Sirve para saber cuánto te queda. Si ya sabes tu precio, puedes seguir sin esto.<br>Piensa en una tanda: lo que preparas de una vez. Pon cuánto te cuesta lo que usas de cada ingrediente en esa tanda.</p>
       ${p.ingredientes.map((g, k) => `
         <div class="ing">
           <input type="text" data-p="${b}.ingredientes.${k}.nombre" data-t="s" value="${val(g.nombre)}" maxlength="40" placeholder="Ingrediente">
@@ -596,31 +901,67 @@ function tarjetaProducto(p, i) {
         ${campo(`${b}.rendimiento`, `¿Cuántas ${p.unidad === 'pieza' ? 'piezas' : 'porciones'} salen?`, { tipo: 'n', falta: true, ph: 'Ej. 10' })}
         ${campo(`${b}.otrosCostos`, 'Gas/luz por tanda', { tipo: 'n', dinero: true, ph: 'Opcional' })}
       </div>
-    </div>
-    ${campo(`${b}.empaque`, `Empaque por ${p.unidad || 'pieza'}`, { tipo: 'n', dinero: true, falta: true, ph: '0 si no usas', ayuda: 'Caja, bolsa, vaso, servilleta…' })}
-    <div class="mini" id="mini-${i}"></div>
+      ${campo(`${b}.empaque`, `Empaque por ${p.unidad || 'pieza'}`, { tipo: 'n', dinero: true, falta: true, ph: '0 si no usas', ayuda: 'Caja, bolsa, vaso, servilleta…' })}
+      <div class="mini" id="mini-${i}"></div>
+    </details>
     ${E.registro.productos.length > 1 ? `<button class="btn-txt" data-a="quitar-producto" data-i="${i}" style="margin-top:6px">Quitar este producto</button>` : ''}
   </div>`;
 }
 
+const ANTES = { 0: 'El mismo día', 1: '1 día antes', 2: '2 días antes', 3: '3 días antes', 4: '4 días antes', 6: '6 días antes', 8: '8 días antes', 15: '15 días antes', 30: '1 mes antes', 60: '2 meses antes' };
+const CIERRAN = { 0: 'Hasta que termina la venta', 1: 'Hasta 1 día antes', 2: 'Hasta 2 días antes', 3: 'Hasta 3 días antes', 5: 'Hasta 5 días antes', 7: 'Hasta una semana antes' };
+/** Lista de opciones; si el dato guardado no está entre ellas (lo dijo hablando), se agrega. */
+function elegir(ruta, etiqueta, textos) {
+  const v = getPath(E.registro, ruta);
+  const n = Number(v);
+  const claves = [...new Set([...Object.keys(textos).map(Number), n])].sort((x, y) => x - y);
+  return `<label class="campo"><span>${etiqueta}</span><select data-p="${ruta}" data-t="n">${claves.map((k) => `<option value="${k}" ${k === n ? 'selected' : ''}>${textos[k] || `${ruta.endsWith('cierranAntes') ? 'Hasta ' : ''}${k} días antes`}</option>`).join('')}</select></label>`;
+}
+
+/** Con su próxima venta como ejemplo, para que vea qué significa lo que eligió. */
+function resumenVenta(horario) {
+  const h0 = completarHorario(horario);
+  if (!h0.abre || !h0.cierra) return 'Pon de qué hora a qué hora vendes.';
+  const ahora = ahoraEn(h0.zonaHoraria);
+  const { dias, siguiente } = diasParaPedir(h0, ahora);
+  const dia = dias[0]?.dia || siguiente?.dia;
+  if (!dia) return h0.tipo === 'temporada' ? (h0.desde ? 'Esa fecha ya pasó. Pon la siguiente.' : 'Elige el día de tu venta.') : 'Elige qué días vendes.';
+  const v = ventanaPedidos(h0, dia);
+  return `Tu próxima venta es el <b>${fechaLarga(dia)}</b>. Te pueden pedir desde el <b>${momento(v.abre)}</b> hasta el <b>${momento(v.cierra).replace('11:59 pm', 'medianoche').replace('a las medianoche', 'a la medianoche')}</b>. Si alguien llega hasta una semana antes, guardamos su pedido y le decimos cuándo le contestas.`;
+}
+
 function pasoCuando(r) {
+  r.horario = completarHorario(r.horario);
   const temp = r.horario.tipo === 'temporada';
+  // El nombre de la ocasión («Día de Muertos») es aparte de la fecha: «1 de noviembre» ya sale del calendario.
+  const ocasion = /\d/.test(r.horario.fecha) ? '' : r.horario.fecha;
+  const hoy = ahoraEn(r.horario.zonaHoraria).slice(0, 10);
   return `<div class="tarjeta">
+    <h3>¿Cuándo vendes?</h3>
+    ${preguntasDe('horario')}
     <div class="segmento" role="group">
       <button data-a="tipo" data-v="semanal" aria-pressed="${!temp}">Cada semana</button>
       <button data-a="tipo" data-v="temporada" aria-pressed="${temp}">Fecha especial</button>
     </div>
     ${
       temp
-        ? `${campo('horario.fecha', '¿Para qué fecha?', { ph: 'Ej. 15 de septiembre', falta: true })}
-           ${campo('horario.apartarHasta', 'Aparta antes del… (opcional)', { ph: 'Ej. 12 de septiembre' })}
-           <p class="peq">Ideal para fechas fuertes: tamales el 2 de febrero, pozole el 15 de septiembre, pan de muerto, romeritos y bacalao en Navidad.</p>`
+        ? `<div class="fila">${campo('horario.desde', '¿Qué día entregas?', { tipo: 'date', falta: true, min: hoy })}${campo('horario.hasta', '¿Hasta qué día?', { tipo: 'date', min: hoy, ayuda: 'Solo si son varios días' })}</div>
+           <label class="campo"><span>¿Qué se celebra? (opcional)</span><input type="text" data-p="horario.fecha" data-t="s" maxlength="40" value="${val(ocasion)}" placeholder="Ej. Día de Muertos"></label>`
         : `<label class="campo ${r.horario.dias.length ? '' : 'falta'}"><span>¿Qué días vendes?</span><div class="chips">${DIAS.map((d) => `<button class="chip" data-a="dia" data-v="${d}" aria-pressed="${r.horario.dias.includes(d)}">${d.slice(0, 3)}</button>`).join('')}</div></label>`
     }
-    ${campo('horario.horas', temp ? 'Horario para recoger' : 'Horario', { ph: 'Ej. 6 a 10 pm', falta: true })}
+    <div class="fila">${campo('horario.abre', 'Empiezas a las', { tipo: 'time', falta: true })}${campo('horario.cierra', 'Terminas a las', { tipo: 'time', falta: true })}</div>
+    ${temp ? '' : '<button class="btn-txt" data-a="siempre">Vendo todos los días, a toda hora</button>'}
+    <p class="peq">Tus clientes escogen su hora entre esas dos, cada media hora.</p>
+  </div>
+  <div class="tarjeta">
+    <h3>¿Desde cuándo te pueden pedir?</h3>
+    <div class="fila">${elegir('horario.diasAntes', 'Empiezas a recibir', ANTES)}${campo('horario.horaPedidos', 'A partir de las', { tipo: 'time' })}</div>
+    ${elegir('horario.cierranAntes', '¿Hasta cuándo aceptas?', CIERRAN)}
+    <p class="peq" id="resumen-venta"></p>
   </div>
   <div class="tarjeta">
     <h3>Entrega</h3>
+    ${preguntasDe('entrega')}
     <label class="modo" style="margin:0 0 8px"><input type="checkbox" data-p="entrega.recoger" data-t="b" ${r.entrega.recoger ? 'checked' : ''}> Pasan a recoger</label>
     <label class="modo" style="margin:0 0 10px"><input type="checkbox" data-p="entrega.domicilio" data-t="b" ${r.entrega.domicilio ? 'checked' : ''}> Llevo a domicilio</label>
     <div class="fila">
@@ -630,65 +971,112 @@ function pasoCuando(r) {
   </div>
   <div class="tarjeta">
     <h3>¿Cómo te piden?</h3>
+    ${preguntasDe('pedido.contacto', 'pedido.canal', 'pedido.anticipacion')}
     <label class="campo"><span>Canal</span><select data-p="pedido.canal" data-t="s">${Object.entries(NOMBRE_CANAL).map(([k, v]) => `<option value="${k}" ${r.pedido.canal === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
     ${campo('pedido.contacto', 'Número o usuario', { tipo: 'tel', ph: 'Ej. 999 000 0000', falta: true, max: 60, ayuda: 'Aquí te escriben tus clientes. Aparece en tu menú y cartel.' })}
     ${campo('pedido.anticipacion', 'Reglas para pedir (opcional)', { ph: 'Ej. Pide con 1 día de anticipación', max: 80 })}
-    <label class="campo"><span>Formas de pago</span><div class="chips">${PAGOS.map((p) => `<button class="chip" data-a="pago" data-v="${p}" aria-pressed="${r.pedido.pagos.includes(p)}">${p}</button>`).join('')}</div></label>
+  </div>
+  ${tarjetaCobro(r)}`;
+}
+
+/** Cómo le pagan. Los datos de transferencia son privados: solo los ve quien confirma un pedido. */
+function tarjetaCobro(r) {
+  const ped = r.pedido;
+  const formas = [...PAGOS, ...ped.pagos.filter((p) => !PAGOS.includes(p))]; // «tarjeta» solo si ya la tenía
+  return `<div class="tarjeta">
+    <h3>¿Cómo te pagan?</h3>
+    ${preguntasDe('pedido.pagos')}
+    <div class="chips">${formas.map((p) => `<button class="chip" data-a="pago" data-v="${p}" aria-pressed="${ped.pagos.includes(p)}">${p}</button>`).join('')}</div>
+    ${
+      ped.pagos.includes('efectivo')
+        ? `<div class="campo" style="margin-top:14px"><span>En efectivo</span><div class="segmento" role="group">
+            <button data-a="efectivo" data-v="cambio" aria-pressed="${ped.efectivo === 'cambio'}">Llevo cambio</button>
+            <button data-a="efectivo" data-v="exacto" aria-pressed="${ped.efectivo === 'exacto'}">Que traigan exacto</button></div></div>`
+        : ''
+    }
+    ${
+      ped.pagos.includes('transferencia')
+        ? `<div class="cobro"><b>Para que te transfieran</b>
+            <p class="peq">La CLABE es el número para que te depositen. <b>No</b> es el de tu tarjeta, ni tu NIP, ni tu contraseña.</p>
+            ${campo('pedido.transferencia.clabe', 'Tu CLABE (18 dígitos)', { tipo: 'clabe', ph: 'La encuentras en la app de tu banco', max: 24, falta: true })}
+            <div class="peq" id="clabe-estado"></div>
+            ${campo('pedido.transferencia.banco', 'Banco', { ph: 'Ej. BBVA', max: 40 })}
+            ${campo('pedido.transferencia.titular', 'A nombre de quién está la cuenta', { ph: 'Como aparece en tu banco', max: 80, falta: true })}
+            <p class="peq">🔒 No sale en tu menú ni en tu cartel. Solo la ve quien hace un pedido y elige transferencia.</p></div>`
+        : ''
+    }
   </div>`;
 }
 
 function controlMeta(r) {
   const margen = r.meta.modo === 'margen';
   const max = margen ? LIMITES.margenMax : LIMITES.recargoMax;
-  return `<div class="tarjeta">
-    <h3>¿Cuánto quieres ganarle?</h3>
-    <div class="segmento" role="group">
-      <button data-a="modo-meta" data-v="margen" aria-pressed="${margen}">Margen sobre venta</button>
-      <button data-a="modo-meta" data-v="recargo" aria-pressed="${!margen}">Recargo sobre costo</button>
-    </div>
-    <p class="peq" id="expl-meta"></p>
+  return `<details class="tarjeta"><summary>¿Quieres ganarle más o menos?</summary>
+    <p class="peq" id="expl-meta" style="margin-top:10px"></p>
     <div class="fila" style="align-items:center">
-      <input class="rango" type="range" min="1" max="${max}" step="1" data-p="meta.porcentaje" data-t="n" value="${r.meta.porcentaje}" style="flex:3">
+      <input class="rango" type="range" min="1" max="${max}" step="1" data-p="meta.porcentaje" data-t="n" value="${r.meta.porcentaje}" style="flex:3" aria-label="Cuánto ganarle">
       <label class="campo" style="flex:1;margin:0"><input type="number" inputmode="numeric" min="1" max="${max}" data-p="meta.porcentaje" data-t="n" value="${r.meta.porcentaje}" id="pct"></label>
       <b>%</b>
     </div>
-  </div>`;
+    <p class="peq" style="margin:14px 0 6px">¿Cómo haces tus cuentas?</p>
+    <div class="segmento" role="group">
+      <button data-a="modo-meta" data-v="margen" aria-pressed="${margen}">Parte de la venta</button>
+      <button data-a="modo-meta" data-v="recargo" aria-pressed="${!margen}">Le sumo al costo</button>
+    </div>
+  </details>`;
 }
 
 function tarjetaPrecio(p, i, detalle = false) {
-  return `<div class="tarjeta precio-card">
+  return `<div class="tarjeta precio-card" id="precio-${i}">
     <div class="top"><h3>${h(p.emoji)} ${h(p.nombre || 'Producto ' + (i + 1))}</h3><span id="estado-${i}"></span></div>
     <div id="calc-${i}"></div>
-    <label class="campo" style="margin-top:10px"><span>Tu precio de venta (opcional)</span>
-      <div class="dinero"><input type="number" inputmode="decimal" step="any" min="1" data-p="productos.${i}.precioManual" data-t="n" value="${val(p.precioManual)}" id="manual-${i}"></div>
-      <small>Déjalo vacío para usar el precio sugerido. Fijarlo no convierte un costo incompleto en margen confirmado.</small></label>
+    <label class="campo" style="margin-top:12px"><span id="manual-et-${i}">¿Prefieres otro precio?</span>
+      <div class="dinero"><input type="number" inputmode="decimal" step="any" min="1" data-p="productos.${i}.precioManual" data-t="n" value="${val(p.precioManual)}" id="manual-${i}"></div></label>
+    ${
+      p.opciones?.some((o) => o.nombre)
+        ? `<div class="finales"><b>Precio de cada uno</b><p class="peq">Cambia solo los que cuesten diferente.</p>${p.opciones.map((o, k) => (o.nombre ? `<label><span>${h(o.nombre)}</span><div class="dinero"><input type="number" inputmode="decimal" step="any" min="1" data-final="${i}.${k}"></div></label>` : '')).join('')}</div>`
+        : ''
+    }
+    <details class="como" ${detalle ? 'open' : ''}><summary>Ver cómo salió</summary><div id="como-${i}"></div></details>
     ${detalle ? `<div id="desglose-${i}"></div>` : ''}
   </div>`;
 }
 
+// Primero lo que ella quiere saber (cuánto cuesta, a cuánto venderlo); las cuentas, si las pide.
 function pasoPrecio(r) {
-  return `${controlMeta(r)}${r.productos.map((p, i) => tarjetaPrecio(p, i)).join('')}`;
+  return `${r.productos.map((p, i) => tarjetaPrecio(p, i)).join('')}${controlMeta(r)}`;
 }
 
-function htmlCalc(a) {
+const unidadDe = (a) => E.registro.productos.find((x) => x.id === a.id)?.unidad || 'porción';
+
+function htmlCalc(a, i) {
+  const c = a.costeo;
+  const numeros = (...pares) => `<div class="numeros">${pares.map(([t, v, clase = '']) => `<div class="${clase}"><span>${t}</span><b>${v}</b></div>`).join('')}</div>`;
+  if (a.estadoMargen === 'perdida')
+    return `${numeros(['Te cuesta', mxn(c.costoUnitario)], ['La vendes en', mxn(a.precioVenta), 'mal'])}<p class="nota mal">Con ese precio pierdes ${mxn(c.costoUnitario - a.precioVenta)} por ${h(unidadDe(a))}.</p>`;
+  if (!a.parcial)
+    return `${numeros(['Te cuesta', mxn(c.costoUnitario)], [a.origenPrecio === 'manual' ? 'La vendes en' : 'Véndela en', mxn(a.precioVenta), 'bien'])}<p class="nota">Te quedan <b>${mxn(a.precioVenta - c.costoUnitario)}</b> por ${h(unidadDe(a))} para tu tiempo y lo demás.</p>`;
+  // Falta algún costo: se dice cuál y se ofrecen las dos salidas.
+  const falta = `Falta: ${c.faltantes.map((f) => h(f[0].toLowerCase() + f.slice(1))).join(', ')}.`;
+  if (a.precioVenta) return `${numeros(['La vendes en', mxn(a.precioVenta), 'bien'])}<p class="nota">✓ Con esto ya puedes publicar.</p><button class="btn-txt" data-a="completar-costo" data-i="${i}">¿Quieres saber cuánto te queda? Pon lo que gastas (opcional)</button>`;
+  return `<p class="nota alerta"><b>Todavía sin precio.</b> Si ya sabes a cuánto la vendes, escríbelo. Si no, te ayudamos a calcularlo.</p>
+    <div class="botones"><button class="btn prim chico" data-a="poner-precio" data-i="${i}">Poner mi precio</button><button class="btn sec chico" data-a="completar-costo" data-i="${i}">Ayúdame a calcular</button></div><p class="peq">Para calcularlo. ${falta}</p>`;
+}
+
+function htmlComo(a) {
   const c = a.costeo;
   const cu = esNumero(c.costoUnitario) ? mxn(c.costoUnitario) : '—';
   let s = `<table class="desglose">
-    <tr><td>Costo por ${h(E.registro.productos.find((x) => x.id === a.id)?.unidad || 'porción')}${a.parcial ? ' (al menos)' : ''}</td><td><b>${cu}</b></td></tr>
-    <tr><td>Precio de referencia${a.parcial ? ' (parcial)' : ''}</td><td>${a.referencia?.ok ? mxn(a.referencia.redondeado) : '—'}</td></tr>
-    <tr class="total"><td>Precio de venta</td><td style="color:var(--chile);font-size:20px">${a.precioVenta ? mxn(a.precioVenta) : 'Sin precio'}</td></tr>
-  </table>`;
+    <tr><td>Costo por ${h(unidadDe(a))}${a.parcial ? ' (al menos)' : ''}</td><td><b>${cu}</b></td></tr>
+    <tr><td>Precio sugerido${a.parcial ? ' (con lo que sabemos)' : ''}</td><td>${a.referencia?.ok ? mxn(a.referencia.redondeado) : '—'}</td></tr></table>`;
   if (a.referencia?.ok) s += `<div class="formula">${h(a.referencia.formula)} → redondeo ${mxn(a.referencia.redondeado)}</div>`;
-  if (a.parcial) s += `<div class="peq" style="color:var(--alerta)"><b>Resultado parcial.</b> Falta: ${c.faltantes.map(h).join('; ')}.</div>`;
-  if (a.estadoMargen === 'confirmado') s += `<div class="peq">Margen sobre venta: <b>${a.margenReal}%</b> · Recargo sobre costo: <b>${a.recargoReal}%</b> ${a.origenPrecio === 'manual' ? '(con tu precio)' : ''}</div>`;
-  if (a.estadoMargen === 'perdida') s += `<div class="peq" style="color:#b42318"><b>Con ese precio pierdes ${mxn(c.costoUnitario - a.precioVenta)} por pieza.</b></div>`;
-  if (a.estadoMargen === 'no-confirmado') s += `<div class="peq" style="color:var(--alerta)">Margen no confirmado: completa los costos para saber cuánto te deja.</div>`;
-  return s;
+  if (a.estadoMargen === 'confirmado') s += `<div class="peq">De cada venta te queda el <b>${a.margenReal}%</b>. Le sumaste <b>${a.recargoReal}%</b> al costo.</div>`;
+  return s + '<div class="peq">No es ganancia neta: falta tu tiempo, la renta y los impuestos.</div>';
 }
 
 function htmlEstado(a) {
   if (a.estadoMargen === 'perdida') return '<span class="estado perdida">Pérdida</span>';
-  return a.parcial ? '<span class="estado parcial">Parcial</span>' : '<span class="estado completo">Completo</span>';
+  return a.parcial && !a.precioVenta ? '<span class="estado parcial">Falta el precio</span>' : '<span class="estado completo">Listo</span>';
 }
 
 function htmlDesglose(a) {
@@ -713,32 +1101,48 @@ function actualizarDerivados() {
     if (mini) {
       mini.className = 'mini ' + (a.parcial ? 'parcial' : 'ok');
       mini.textContent = a.parcial
-        ? `Costo parcial${esNumero(a.costeo.costoUnitario) ? ` (al menos ${mxn(a.costeo.costoUnitario)})` : ''} · Falta: ${a.costeo.faltantes.join('; ')}`
+        ? `${esNumero(a.costeo.costoUnitario) ? `Llevas ${mxn(a.costeo.costoUnitario)}. ` : ''}Para saber cuánto te cuesta falta: ${a.costeo.faltantes.join('; ').toLowerCase()}`
         : `Te cuesta ${mxn(a.costeo.costoUnitario)} cada ${E.registro.productos[i].unidad || 'pieza'} ✓`;
     }
     const calc = document.getElementById(`calc-${i}`);
-    if (calc) calc.innerHTML = htmlCalc(a);
+    if (calc) calc.innerHTML = htmlCalc(a, i);
+    const como = document.getElementById(`como-${i}`);
+    if (como) como.innerHTML = htmlComo(a);
+    const et = document.getElementById(`manual-et-${i}`);
+    if (et) et.textContent = a.parcial ? 'Tu precio' : '¿Prefieres otro precio?';
     const est = document.getElementById(`estado-${i}`);
     if (est) est.innerHTML = htmlEstado(a);
     const des = document.getElementById(`desglose-${i}`);
     if (des) des.innerHTML = htmlDesglose(a);
+    document.querySelectorAll(`[data-final^="${i}."]`).forEach((el) => {
+      const extra = E.registro.productos[i].opciones[el.dataset.final.split('.')[1]]?.precioExtra || 0;
+      if (el !== document.activeElement) el.value = a.precioVenta ? a.precioVenta + extra : '';
+      el.placeholder = a.precioVenta ? String(a.precioVenta) : 'Precio';
+    });
     const man = document.getElementById(`manual-${i}`);
-    if (man) man.placeholder = a.referencia?.ok ? (a.parcial ? `Más de ${a.referencia.redondeado} (costo incompleto)` : `Sugerido: ${a.referencia.redondeado}`) : 'Escribe tu precio';
+    if (man) man.placeholder = a.referencia?.ok ? (a.parcial ? `Más de ${a.referencia.redondeado}` : `Sugerido: ${a.referencia.redondeado}`) : 'Escribe tu precio';
   });
   const expl = document.getElementById('expl-meta');
   if (expl) {
     const m = E.registro.meta;
     expl.innerHTML =
       m.modo === 'margen'
-        ? `De cada $100 que vendas, $${m.porcentaje} quedan por encima de los costos que capturaste. Fórmula: <b>costo ÷ (1 − ${m.porcentaje}%)</b>. No es ganancia neta.`
-        : `Al costo le sumas ${m.porcentaje}%. Fórmula: <b>costo × (1 + ${m.porcentaje}%)</b>. Ej. costo $60 → $${Math.round(60 * (1 + m.porcentaje / 100))}.`;
+        ? `De cada $100 que vendas, te quedan <b>$${m.porcentaje}</b> después de ingredientes y empaque.`
+        : `A lo que te cuesta le sumas <b>${m.porcentaje}%</b>. Si te cuesta $60, la vendes en $${Math.round(60 * (1 + m.porcentaje / 100))}.`;
   }
   if (E.fase === 'entrevista' && E.paso === 3) {
-    const b = bloqueosGenerar();
-    const btn = document.getElementById('btn-generar');
-    if (btn) btn.disabled = b.length > 0;
+    const b = bloqueosGenerar()[0];
     const av = document.getElementById('aviso-gen');
-    if (av) av.textContent = b[0] || '';
+    if (av) av.innerHTML = b ? `<button class="btn-txt" data-a="ir-al-dato" data-v="${b.campo}">${h(b.texto)} →</button>` : '';
+  }
+  const rv = document.getElementById('resumen-venta');
+  if (rv) rv.innerHTML = resumenVenta(E.registro.horario);
+  const ce = document.getElementById('clabe-estado');
+  if (ce) {
+    const d = soloDigitos(E.registro.pedido.transferencia?.clabe);
+    const bien = clabeValida(d);
+    ce.style.color = d.length === 18 && !bien ? '#b42318' : '';
+    ce.textContent = !d ? '' : d.length < 18 ? `Llevas ${d.length} de 18 dígitos` : bien ? `✓ CLABE completa${bancoDeClabe(d) ? ' · ' + bancoDeClabe(d) : ''}` : 'Algún número no coincide. Cópiala otra vez de tu banco.';
   }
   if (E.fase === 'resultados') actualizarResultadosVivos();
 }
@@ -765,6 +1169,9 @@ function vistaResultados() {
   if (!PESTANAS.some(([k]) => k === E.pestana)) E.pestana = 'menu';
   app.innerHTML = `
     <div class="exito"><h2>¡${h(E.registro.negocio.nombre)} ya puede vender!</h2><p>${h(E.acciones.generar?.mensaje || 'Tu menú, tu cartel y tu ficha de costos salen del mismo registro: mismos precios y horarios.')}</p></div>
+    ${tarjetaFalta()}
+    ${tarjetaPedidos()}
+    ${E.ejemplo ? '' : tarjetaLlave()}
     <nav class="pestanas" role="tablist">${PESTANAS.map(([k, t]) => `<button role="tab" data-a="pestana" data-v="${k}" aria-selected="${E.pestana === k}">${t}</button>`).join('')}</nav>
     <section id="panel"></section>`;
   pie.innerHTML = `<div class="acciones-fijas"><div class="dentro"><button class="btn sec" data-a="editar">✎ Editar datos</button><button class="btn sec" data-a="nuevo">Empezar otra</button></div></div>`;
@@ -780,7 +1187,7 @@ function pintarPestana() {
   if (E.pestana === 'ficha' || E.pestana === 'sim') actualizarDerivados();
   if (E.pestana === 'sim') recalcularSim();
   // El enlace corto se crea (o se actualiza) solo; al terminar se vuelve a pintar la pestaña.
-  if (E.pestana === 'menu' && E.publicado?.firma !== JSON.stringify(menu)) {
+  if (E.pestana === 'menu' && !enlaceListo(menu) && (E.ejemplo || sesion)) {
     publicarMenu({ silencioso: true }).then((p) => {
       if (E.pestana !== 'menu') return;
       if (p) return pintarPestana();
@@ -801,13 +1208,19 @@ function tabMenu(menu) {
   const enlace = enlaceMenu(menu);
   const corto = enlace.includes('/m/');
   const textoWA = `Mira el menú de ${menu.nombre} y haz tu pedido aquí:\n${enlace}`;
+  if (!corto && !E.ejemplo && !sesion)
+    return `<div class="tarjeta"><h3>Tu menú está listo</h3><p>Crea tu cuenta gratis y te damos tu enlace para mandarlo por WhatsApp. Ahí mismo te hacen los pedidos.</p>
+      <button class="btn prim ancho grande" data-a="crear-cuenta">Crear mi cuenta gratis →</button>
+      <p class="centro" style="margin:12px 0 0"><button class="btn-txt" data-a="ir-entrar">Ya tengo cuenta</button></p></div>
+      <p class="peq">Así lo verán tus clientes:</p>
+      <iframe class="vista-menu" src="${h(enlaceLargo(menu))}" title="Vista previa del menú"></iframe>`;
   const listo = (html) => (corto ? html : html.replace('<a ', '<a aria-disabled="true" ').replace('<button ', '<button disabled '));
   return `<div class="tarjeta">
     <div class="cab-compartir"><img src="/img/compartir-moviles.png" alt="" width="84" height="85"><div><h3>Comparte tu menú</h3><p class="peq">Mándalo, guárdalo o imprímelo. Tus clientes piden desde ahí.</p></div></div>
     <div class="compartir">
       ${listo(corto ? `<a class="btn verde grande" href="https://wa.me/?text=${encodeURIComponent(textoWA)}" target="_blank" rel="noopener">💬 Mandar por WhatsApp</a>` : '<button class="btn verde grande">💬 Mandar por WhatsApp</button>')}
       <button class="btn sec" data-a="imagen-menu">🖼️ Guardar imagen</button>
-      <button class="btn sec" data-a="pdf-menu">🖨️ Imprimir o PDF</button>
+      <button class="btn sec" data-a="pdf-menu">🖨️ Imprimir</button>
       ${listo('<button class="btn sec" data-a="ver-qr">🔳 Tarjeta con código QR</button>')}
     </div>
     ${
@@ -834,7 +1247,7 @@ function tabCartel(menu) {
     <canvas class="cartel" id="lienzo" width="1080" height="1080"></canvas>
     <div class="segmento" style="margin-top:12px" role="group">${['calido', 'fresco', 'noche'].map((s) => `<button data-a="estilo" data-v="${s}" aria-pressed="${E.registro.cartel.estilo === s}">${{ calido: 'Cálido', fresco: 'Fresco', noche: 'Noche' }[s]}</button>`).join('')}</div>
     <label class="campo"><span>Frase grande</span><input type="text" maxlength="32" data-p="cartel.titular" data-t="s" value="${val(E.registro.cartel.titular)}" id="titular"></label>
-    <div class="botones"><button class="btn prim chico" data-a="bajar-cartel">⬇ Descargar PNG</button>${navigator.canShare ? '<button class="btn sec chico" data-a="compartir-cartel">Compartir…</button>' : ''}</div>
+    <div class="botones"><button class="btn prim chico" data-a="bajar-cartel">⬇ Guardar cartel</button>${navigator.canShare ? '<button class="btn sec chico" data-a="compartir-cartel">Compartir…</button>' : ''}</div>
   </div>
   <div class="tarjeta">
     <h3>Texto para acompañar tu cartel</h3>
@@ -861,7 +1274,7 @@ function tabSim() {
   if (E.sim.jornadas == null) E.sim.jornadas = jornadasDef;
   return `<div class="tarjeta">
     <h3>¿Y si vendo…?</h3>
-    <p class="peq">${temp ? `Simula tu venta del ${h(r.horario.fecha)}.` : 'Simula un mes de venta.'} Mueve los números y mira qué pasa.</p>
+    <p class="peq">${temp ? `Simula tu venta: ${h(fechaTexto(completarHorario(r.horario)))}.` : 'Simula un mes de venta.'} Mueve los números y mira qué pasa.</p>
     ${r.productos.map((p) => `<div class="sim-fila"><span>${h(p.emoji)} ${h(p.nombre)} <span class="peq">por ${temp ? 'jornada' : 'día de venta'}</span></span><input type="number" inputmode="numeric" min="0" data-sim="${h(p.id)}" value="${E.sim.cant[p.id] ?? (temp ? 40 : 15)}"></div>`).join('')}
     <div class="sim-fila"><span>Días de venta ${temp ? '' : '<span class="peq">(al mes)</span>'}</span><input type="number" inputmode="numeric" min="0" max="366" data-sim="__jornadas" value="${E.sim.jornadas}"></div>
   </div>
@@ -888,42 +1301,82 @@ function recalcularSim() {
 }
 
 function tabPedidos(menu) {
-  // Estos botones abren vistas internas del menú (#...&v=pedido / &v=cocina): van con el enlace largo.
-  const enlace = enlaceLargo(menu);
-  const campos = [
-    'Nombre (respuesta corta)',
-    'WhatsApp para confirmar (respuesta corta)',
-    ...menu.productos.map((p) => `¿Cuántas ${p.nombre} (${'$' + p.precio})? (desplegable 0–10)`),
-    menu.domicilio && menu.recoger ? '¿Recoges o a domicilio? (opción múltiple)' : null,
-    menu.domicilio ? 'Dirección de entrega (párrafo)' : null,
-    '¿A qué hora? (respuesta corta)',
-    `Forma de pago: ${menu.pagos.join(' / ')} (opción múltiple)`,
-    'Notas (párrafo)',
-  ].filter(Boolean);
-  return `<div class="tarjeta">
-    <h3>Recibe pedidos sin pagar sistemas</h3>
-    <p class="peq">Tu menú ya trae un botón <b>«Hacer pedido»</b>: el cliente elige, ve su total y te lo manda armado por ${h(NOMBRE_CANAL[menu.canal])}. Y tú tienes un <b>panel de comandas</b> para anotar pedidos, ver qué preparar y marcar lo entregado. Todo funciona en tu celular, sin cuentas ni servidores.</p>
-    <div class="botones">
-      <a class="btn prim chico" href="${h(enlace)}&v=pedido" target="_blank" rel="noopener">Probar como cliente ↗</a>
-      <a class="btn verde chico" href="${h(enlace)}&v=cocina" target="_blank" rel="noopener">Abrir mi panel de comandas ↗</a>
-    </div>
-  </div>
-  <div class="tarjeta">
-    <h3>📦 Tu kit completo</h3>
-    <p class="peq">Descarga <b>kit-${h(slugArchivo(menu.nombre))}.zip</b> con todo junto: la imagen del menú, el cartel, la tarjeta con QR y tu menú con formulario de pedidos y panel de comandas (archivo .html). El .html se abre en tu celular o compu, aunque no tengas internet. Las comandas se guardan en ese dispositivo y puedes imprimirlas o guardarlas en PDF.</p>
+  const kit = `<div class="tarjeta">
+    <h3>📦 Descarga todo junto</h3>
+    <p class="peq">La imagen de tu menú, tu cartel, tu tarjeta con QR y una copia de tu menú que se abre sin internet.</p>
     <button class="btn sec ancho" data-a="bajar-kit">⬇ Descargar mi kit</button>
-  </div>
-  <details class="tarjeta">
-    <summary><span class="ico">📝</span> ¿Prefieres Google Forms?</summary>
-    <ol class="pasos-guia" style="margin-top:12px">
-      <li>Entra a <b>forms.google.com</b> con tu cuenta de Gmail y crea un formulario en blanco llamado «Pedidos ${h(menu.nombre)}».</li>
-      <li>Agrega estas preguntas (cópialas):</li>
-    </ol>
-    <div class="copiable">${campos.map(h).join('\n')}</div>
-    <div class="botones"><button class="btn sec chico" data-a="copiar" data-txt="${h(campos.join('\n'))}">Copiar preguntas</button></div>
-    <ol class="pasos-guia" start="3"><li style="counter-reset:p 2">En «Respuestas», activa el aviso por correo para cada pedido nuevo.</li><li>Toca «Enviar» → ícono de enlace y pega ese enlace en tu menú y en tus estados.</li></ol>
-    ${listaRecursos(RECURSOS.pedidos)}
-  </details>`;
+  </div>`;
+  if (E.ejemplo) {
+    const enlace = enlaceLargo(menu);
+    return `<div class="tarjeta"><h3>Así te llegan los pedidos</h3><p class="peq">En tu propia cocina, cada pedido que hagan desde tu menú aparece en «Mis pedidos». Este es solo un ejemplo.</p>
+      <a class="btn prim ancho" href="${h(enlace)}&v=pedido" target="_blank" rel="noopener">Probar como cliente ↗</a></div>${kit}`;
+  }
+  return `<div class="tarjeta"><h3>Los pedidos te llegan aquí</h3>
+      <p>Cuando alguien pide desde tu menú, su pedido se guarda en tu cuenta. Dices si puedes, revisas su pago, marcas cuando ya está y al final cierras el día con tus cuentas.</p>
+      ${E.publicado && sesion ? '<button class="btn prim ancho grande" data-a="ver-pedidos">🧾 Abrir mis pedidos</button>' : '<p class="peq">Primero crea tu enlace en «Compartir».</p>'}</div>${kit}`;
+}
+
+/** Su menú ya estaba publicado y le falta un dato nuevo: se le dice aquí, con el botón para ponerlo. */
+function tarjetaFalta() {
+  const b = E.ejemplo ? [] : bloqueosGenerar();
+  return b.length ? `<div class="error-caja"><b>Te falta un dato para recibir pedidos bien</b>${b.slice(0, 3).map((x) => `<br><button class="btn-txt" data-a="ir-al-dato" data-v="${x.campo}">${h(x.texto)} →</button>`).join('')}</div>` : '';
+}
+
+/** Entrada grande a «Mis pedidos», arriba de todo lo demás. El número se busca aparte. */
+function tarjetaPedidos() {
+  if (E.ejemplo || !sesion || !E.publicado) return '';
+  api('/api/pedidos').then(({ d }) => {
+    const n = d.cocinas?.find((c) => c.id === E.cocinaId);
+    const t = document.getElementById('cuantos-pedidos');
+    if (n && t) t.textContent = n.nuevos ? `🔴 ${n.nuevos} por contestar` : n.activos ? `${n.activos} por entregar` : 'Aquí te llegan. Por ahora no hay.';
+  }).catch(() => {});
+  return `<button class="btn prim entrada-pedidos" data-a="ver-pedidos"><span>🧾</span><span>Mis pedidos<small id="cuantos-pedidos">Aquí te llegan</small></span></button>`;
+}
+
+function vistaPuesto() {
+  if (!sesion || !E.registro || !E.publicado || E.ejemplo) {
+    E.fase = E.registro ? 'resultados' : 'inicio';
+    return render();
+  }
+  const salirA = (fase) => {
+    E.fase = fase;
+    guardar();
+    render();
+  };
+  abrirPuesto({ id: E.cocinaId, menu: menuActual(), url: E.publicado.url }, {
+    app, pie, api, toast, ventana,
+    cobro: transferenciaLista(E.registro.pedido) ? E.registro.pedido.transferencia : null,
+    ponerCobro: () => irAlDato('pedido.transferencia.clabe'),
+    foto: async (id) => {
+      const r = await fetch(`/api/comprobante?cocina=${E.cocinaId}&id=${id}`, { headers: { 'x-sesion': sesion.token } });
+      return r.ok ? URL.createObjectURL(await r.blob()) : null;
+    },
+    volver: () => salirA('resultados'),
+    sinSesion: () => {
+      guardarSesion(null);
+      salirA('entrar');
+    },
+  });
+}
+
+/** Llegó desde la notificación: abre la cocina que tiene pedidos sin confirmar. */
+async function irAPedidos() {
+  if (!sesion) {
+    E.fase = 'entrar';
+    return render();
+  }
+  const { d } = await api('/api/pedidos').catch(() => ({ d: {} }));
+  const conNuevos = d.cocinas?.filter((c) => c.nuevos) || [];
+  const id = conNuevos.some((c) => c.id === E.cocinaId) ? E.cocinaId : conNuevos[0]?.id || E.cocinaId;
+  if (id && id !== E.cocinaId) {
+    await subirCocina();
+    const c = (await api('/api/cocinas').catch(() => ({ d: {} }))).d.cocinas?.find((x) => x.id === id);
+    if (c) abrirCocina(c);
+  }
+  if (document.getElementById('puesto')) return;
+  E.fase = 'puesto';
+  guardar();
+  render();
 }
 
 const TEMPORADAS = [
@@ -941,7 +1394,7 @@ function tabPublicar(menu) {
   const enlace = enlaceTexto(menu);
   const t = E.registro.textos;
   const bienvenida = `¡Hola! Gracias por escribir a ${menu.nombre} 😊 Aquí está nuestro menú: ${enlace}\nDime qué se te antoja y a qué hora, y te lo aparto.`;
-  const bio = `${menu.productos.map((p) => p.emoji).join('')} ${menu.nombre}${menu.lema ? ' · ' + menu.lema : ''}\n📅 ${menu.cuando}\n📲 Pedidos 👇`;
+  const bio = `${menu.productos.map((p) => p.emoji).join('')} ${menu.nombre}${menu.lema ? ' · ' + menu.lema : ''}\n🗓️ ${menu.cuando}\n📲 Pedidos 👇`;
   const faq = (t.faq || []).map((q) => `${q.p}\n${q.r}`).join('\n\n');
   return `
   <details class="tarjeta" open>
@@ -994,7 +1447,7 @@ function tabPublicar(menu) {
     <p class="peq">Información general, no asesoría legal ni fiscal.</p>
   </details>
   <details class="tarjeta">
-    <summary><span class="ico">📅</span> Fechas que venden en México</summary>
+    <summary><span class="ico">🗓️</span> Fechas que venden en México</summary>
     <div class="temporadas" style="margin-top:12px">${TEMPORADAS.map(([f, c]) => `<div><b>${f}</b>${c}</div>`).join('')}</div>
     <p class="peq">¿Solo cocinas en fechas especiales? Elige «Fecha especial» al editar y vende por temporada.</p>
   </details>`;
@@ -1030,13 +1483,36 @@ app.addEventListener('input', (ev) => {
     guardar();
     return recalcularSim();
   }
+  if (el.dataset.final) {
+    // Ella escribe el precio final de cada relleno; se guarda la diferencia con el precio del producto.
+    const [i, k] = el.dataset.final.split('.').map(Number);
+    const p = E.registro.productos[i];
+    const v = Number(el.value);
+    const base = analisis()[i].precioVenta;
+    if (!base && v >= 1) {
+      p.precioManual = v; // el primero que escribe queda como precio del producto
+      const man = document.getElementById(`manual-${i}`);
+      if (man) man.value = v;
+    }
+    p.opciones[k].precioExtra = base && v >= 1 ? Math.round((v - base) * 100) / 100 : 0;
+    guardar();
+    return actualizarDerivados();
+  }
   if (!el.dataset.p) return;
   let v;
   if (el.dataset.t === 'b') v = el.checked;
   else if (el.dataset.t === 'n') v = el.value === '' ? null : Number(el.value);
   else v = el.value;
+  if (el.dataset.p === 'pedido.transferencia.clabe') {
+    v = soloDigitos(v);
+    const banco = bancoDeClabe(v);
+    const campoBanco = document.querySelector('[data-p="pedido.transferencia.banco"]');
+    if (banco && campoBanco && campoBanco.value !== banco) setPath(E.registro, 'pedido.transferencia.banco', (campoBanco.value = banco));
+  }
   if (el.dataset.t === 'n' && v !== null && !Number.isFinite(v)) return;
   setPath(E.registro, el.dataset.p, v);
+  // Lo que elige aquí manda sobre lo que había dictado.
+  if (['horario.abre', 'horario.cierra'].includes(el.dataset.p)) E.registro.horario.horas = '';
   // sincroniza rango ↔ número
   if (el.dataset.p === 'meta.porcentaje') document.querySelectorAll('[data-p="meta.porcentaje"]').forEach((x) => x !== el && (x.value = v ?? ''));
   if (el.dataset.p.endsWith('.costo')) el.classList.toggle('falta', v === null);
@@ -1046,6 +1522,9 @@ app.addEventListener('input', (ev) => {
   guardar();
   actualizarDerivados();
 });
+
+// Al salir de un campo, se guarda enseguida (mientras escribe no: «1», «13», «135» no son tres precios).
+app.addEventListener('change', () => programarSubida(300));
 
 function redibujarCartel() {
   const menu = menuActual();
@@ -1077,8 +1556,88 @@ document.addEventListener('click', async (ev) => {
       render();
       return document.querySelector('.tarjeta.suave')?.scrollIntoView({ behavior: 'smooth' });
     case 'otro-contacto':
-      guardarSesion(null);
+    case 'ir-registro':
       E.fase = 'registro';
+      break;
+    case 'ir-entrar':
+      E.fase = 'entrar';
+      break;
+    case 'crear-cuenta':
+      E._despues = 'publicar';
+      E.fase = 'registro';
+      break;
+    case 'no-esperar':
+      turno++;
+      clearInterval(temporizador);
+      llenarConRelato();
+      break;
+    case 'reintentar':
+      if (conAlgo(r) && !confirm('Vamos a llenar tu menú con lo que nos contaste. Se cambia lo que ya escribiste aquí. ¿Seguimos?')) return;
+      return entender();
+    case 'a-mano':
+      E.pendiente = false;
+      empezarAMano();
+      break;
+    case 'ir-al-dato':
+      return irAlDato(el.dataset.v);
+    case 'poner-precio':
+      return enfocar(`#manual-${el.dataset.i}`);
+    case 'completar-costo': {
+      const i = Number(el.dataset.i);
+      E.fase = 'entrevista';
+      E.paso = 1;
+      E._costo = i; // abre «¿Cuánto te cuesta hacerlo?» de este producto
+      guardar();
+      render();
+      const k = r.productos[i].ingredientes.findIndex((g) => g.costo === null);
+      const b = `productos.${i}`;
+      const dato = !r.productos[i].ingredientes.length ? null : k >= 0 ? `${b}.ingredientes.${k}.costo` : r.productos[i].rendimiento === null ? `${b}.rendimiento` : `${b}.empaque`;
+      return dato ? enfocar(`[data-p="${dato}"]`) : document.querySelector(`[data-a="agregar-ing"][data-i="${i}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    }
+    case 'ver-pedidos':
+      E.fase = 'puesto';
+      break;
+    case 'copiar-llave':
+      return copiar(textoLlave(sesion.llave));
+    case 'llave-guardada': {
+      const { llave, ...resto } = sesion;
+      guardarSesion({ ...resto, tieneLlave: true });
+      return render({ mantenerScroll: true });
+    }
+    case 'nueva-llave': {
+      if (sesion.tieneLlave && !confirm('¿Sacar una llave nueva? La anterior deja de servir.')) return;
+      const x = await api('/api/cuenta/llave', {}).catch(() => ({ d: {} }));
+      if (!x.ok) return toast(x.d.error || 'No pudimos sacar tu llave. Revisa tu internet.');
+      guardarSesion({ ...sesion, llave: x.d.llave, tieneLlave: true });
+      render({ mantenerScroll: true });
+      return document.getElementById('tarjeta-llave')?.scrollIntoView({ block: 'center' });
+    }
+    case 'cerrar-otras': {
+      const x = await api('/api/cuenta/cerrar-otras', {}).catch(() => ({}));
+      return toast(x.ok ? 'Listo: tu cuenta solo quedó abierta aquí' : 'No se pudo. Revisa tu internet.');
+    }
+    case 'salir': {
+      if (!sesion.tieneLlave) return toast('Primero saca tu llave: sin ella no podrías volver a entrar.');
+      if (!confirm('¿Salir en este celular? Para volver a entrar necesitas tu llave.')) return;
+      if (hayCambios() && !(await subirCocina())) return toast('Tienes cambios sin guardar. Revisa tu internet e intenta otra vez.');
+      await api('/api/cuenta/salir', {}).catch(() => {});
+      guardarSesion(null);
+      E = inicial();
+      pintarNube('');
+      break;
+    }
+    case 'abrir-cocina': {
+      const c = misCocinas.find((x) => x.id === el.dataset.id);
+      if (!c) return;
+      if (c.id === E.cocinaId) {
+        E.fase = E.publicado ? 'resultados' : 'entrevista';
+        break;
+      }
+      if (hayCambios() && !(await subirCocina())) return toast('Tienes cambios sin guardar. Revisa tu internet e intenta otra vez.');
+      return abrirCocina(c);
+    }
+    case 'volver-cocina':
+      E.fase = !E.registro ? 'inicio' : E.publicado || E.acciones.generar ? 'resultados' : 'entrevista';
       break;
     case 'reintentar-enlace':
       await publicarMenu();
@@ -1130,7 +1689,7 @@ document.addEventListener('click', async (ev) => {
       return;
     }
     case 'continuar':
-      E.fase = E.acciones.generar ? 'resultados' : 'entrevista';
+      E.fase = E.publicado || E.acciones.generar ? 'resultados' : 'entrevista';
       return render();
     case 'siguiente':
       E.paso = Math.min(3, E.paso + 1);
@@ -1156,8 +1715,20 @@ document.addEventListener('click', async (ev) => {
     case 'quitar-ing':
       r.productos[el.dataset.i].ingredientes.splice(Number(el.dataset.k), 1);
       break;
+    case 'agregar-op':
+      (r.productos[el.dataset.i].opciones ||= []).push({ nombre: '', precioExtra: 0 });
+      break;
+    case 'quitar-op':
+      r.productos[el.dataset.i].opciones.splice(Number(el.dataset.k), 1);
+      break;
+    case 'efectivo':
+      r.pedido.efectivo = r.pedido.efectivo === el.dataset.v ? '' : el.dataset.v;
+      break;
     case 'tipo':
-      r.horario.tipo = el.dataset.v;
+      Object.assign(r.horario, { tipo: el.dataset.v, diasAntes: null, cierranAntes: null });
+      break;
+    case 'siempre':
+      Object.assign(r.horario, { dias: [...DIAS], abre: '00:00', cierra: '23:59', horas: '' });
       break;
     case 'dia': {
       const d = el.dataset.v;
@@ -1168,6 +1739,7 @@ document.addEventListener('click', async (ev) => {
       const p = el.dataset.v;
       r.pedido.pagos = r.pedido.pagos.includes(p) ? r.pedido.pagos.filter((x) => x !== p) : [...r.pedido.pagos, p];
       if (!r.pedido.pagos.length) r.pedido.pagos = ['efectivo'];
+      r.pedido.transferencia ||= { clabe: '', banco: '', titular: '' };
       break;
     }
     case 'modo-meta':
@@ -1199,8 +1771,10 @@ document.addEventListener('click', async (ev) => {
       E.paso = 1;
       break;
     case 'nuevo':
-      if (!confirm('¿Empezar otra cocina? Se borrará este borrador de este dispositivo.')) return;
+      if (!confirm(seGuarda() ? '¿Empezar otra cocina? Esta queda guardada en tu cuenta.' : '¿Empezar otra cocina? Se borrará este borrador de este celular.')) return;
+      if (hayCambios() && !(await subirCocina())) return toast('Tienes cambios sin guardar. Revisa tu internet e intenta otra vez.');
       E = inicial();
+      pintarNube('');
       break;
     case 'estilo':
       r.cartel.estilo = el.dataset.v;
@@ -1215,7 +1789,13 @@ document.addEventListener('click', async (ev) => {
       return copiar(el.dataset.txt || '');
 
     case 'bajar-cartel':
-      return document.getElementById('lienzo').toBlob((b) => descargar(`cartel-${slugArchivo(r.negocio.nombre)}.png`, b), 'image/png');
+      return document.getElementById('lienzo').toBlob((b) => {
+        const nombre = `cartel-${slugArchivo(r.negocio.nombre)}.png`;
+        descargar(nombre, b);
+        // La página no puede saber dónde lo puso el celular: se dice el nombre y se deja la imagen a la mano.
+        const src = URL.createObjectURL(b);
+        ventana(`<h3>Tu cartel</h3><p>Búscalo en Descargas con el nombre <b>${h(nombre)}</b>.</p><p class="peq">¿No lo encuentras? Deja el dedo sobre la imagen y elige guardarla.</p><img src="${src}" alt="Tu cartel">`).addEventListener('close', () => URL.revokeObjectURL(src));
+      }, 'image/png');
     case 'compartir-cartel':
       return document.getElementById('lienzo').toBlob(async (b) => {
         const f = new File([b], `cartel-${slugArchivo(r.negocio.nombre)}.png`, { type: 'image/png' });
@@ -1228,8 +1808,12 @@ document.addEventListener('click', async (ev) => {
       return;
   }
   guardar();
-  const enLugar = ['agregar-ing', 'quitar-ing', 'agregar-producto', 'quitar-producto', 'tipo', 'dia', 'pago', 'modo-meta'];
+  programarSubida(300);
+  const abiertos = [...document.querySelectorAll('details.tarjeta')].map((x) => x.open);
+  const enLugar = ['efectivo', 'agregar-op', 'quitar-op', 'agregar-ing', 'quitar-ing', 'agregar-producto', 'quitar-producto', 'tipo', 'dia', 'pago', 'modo-meta'];
   render({ mantenerScroll: enLugar.includes(a) });
+  if (a === 'modo-meta') document.querySelectorAll('details.tarjeta').forEach((x, i) => (x.open = abiertos[i]));
+  if (a === 'agregar-op') enfocar(`[data-p="productos.${el.dataset.i}.opciones.${r.productos[el.dataset.i].opciones.length - 1}.nombre"]`);
   if (a === 'agregar-ing') {
     const i = Number(el.dataset.i);
     enfocar(`[data-p="productos.${i}.ingredientes.${r.productos[i].ingredientes.length - 1}.nombre"]`);
@@ -1272,7 +1856,29 @@ document.getElementById('ir-inicio').addEventListener('click', (e) => {
   guardar();
   render();
 });
+document.getElementById('pastilla-modo').addEventListener('click', () => {
+  if (E.fase === 'trabajando') return;
+  E.fase = sesion ? 'cuenta' : 'entrar';
+  guardar();
+  render();
+});
 
 // ---------------- Arranque ----------------
 await estadoServidor();
-render();
+// Enlace que ella misma se mandó por WhatsApp: se llena la llave, pero entra hasta que toca «Entrar».
+const conLlave = new URLSearchParams(location.hash.slice(1)).get('llave');
+if (location.hash === '#pedidos') {
+  history.replaceState(null, '', location.pathname + location.search);
+  if (sesion) E.fase = 'trabajando';
+}
+if (conLlave) {
+  history.replaceState(null, '', location.pathname + location.search);
+  llavePendiente = conLlave.slice(0, 20);
+  E.fase = 'entrar';
+}
+if (E.fase === 'trabajando') {
+  E.fase = 'resultados';
+  await irAPedidos();
+} else render();
+navigator.serviceWorker?.addEventListener('message', (e) => e.data === 'ver-pedidos' && irAPedidos());
+programarSubida(300); // borradores hechos antes de tener cuenta o sin internet

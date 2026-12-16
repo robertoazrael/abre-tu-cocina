@@ -1,13 +1,15 @@
 <!doctype html>
 <!--
   menu.html · Menú público + formulario de pedido + panel de comandas.
-  Es un archivo AUTOCONTENIDO a propósito: no importa nada, no llama a servidores.
+  Es un archivo AUTOCONTENIDO a propósito: no importa nada.
+  - En /m/<nombre> de una cocina con cuenta (window.__PEDIDOS__), el pedido se manda al servidor
+    (POST /m/<nombre>/pedido) y le aparece a la cocinera en «Mis pedidos». El cliente ve cómo va.
+    En los demás casos (ejemplos, kit, enlaces viejos) el pedido se arma y se manda por mensaje.
   - Desde el enlace compartido, el menú viaja codificado en el #hash (#m=...).
   - En el "kit descargable", app.js reemplaza el comentario DATOS de abajo por
     window.__MENU__ y window.__KIT__ = true, y el archivo funciona sin internet.
   - Vistas: menú (cliente), pedido (cliente arma su pedido) y cocina (panel de
-    comandas, solo con #...&v=cocina o en el kit). Las comandas se guardan en
-    localStorage del dispositivo; no hay base de datos.
+    comandas local, solo con #...&v=cocina o en el kit: se guarda en ese dispositivo).
   Está escrito en JavaScript clásico (var, function) para que funcione en
   celulares viejos sin transpilar.
 -->
@@ -66,6 +68,36 @@
       .seg { display: flex; gap: 6px; }
       .seg button { flex: 1; padding: 10px; border-radius: 11px; border: 1.5px solid var(--b); background: transparent; font-weight: 650; cursor: pointer; }
       .seg button[aria-pressed='true'] { background: var(--t); color: var(--f); border-color: var(--t); }
+      .malo { border-color: var(--r) !important; border-width: 2.5px !important; }
+      .falta { color: var(--r); font-weight: 800; margin: -4px 0 10px; }
+      body.noche .falta { color: #ff9aa8; }
+      .q.agotado { color: var(--r); font-weight: 800; }
+      body.noche .q.agotado { color: #ff9aa8; }
+      .pocos { margin-left: auto; color: var(--t2); white-space: nowrap; }
+      .pocos + .q { margin-left: 0; }
+      .mio { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; background: var(--s); border: 2px solid var(--m); border-radius: 16px; padding: 12px 14px; margin: 12px 0; cursor: pointer; }
+      .mio > span:first-child, .enviado > span { font-size: 28px; }
+      .mio small { display: block; color: var(--t2); }
+      .enviado { display: flex; align-items: center; gap: 12px; background: var(--s); border-radius: 14px; padding: 14px; margin-bottom: 12px; }
+      .enviado b { font: 800 21px/1.2 var(--serif); }
+      .et { display: block; font-weight: 650; font-size: 14px; margin-bottom: 4px; }
+      .prod.con-op { flex-wrap: wrap; }
+      .ops { width: 100%; }
+      .ops > div { display: flex; align-items: center; gap: 8px; padding: 7px 0; border-top: 1px dashed var(--b); }
+      .ops small { color: var(--t2); }
+      .cobro { border: 2px solid var(--m); border-radius: 14px; padding: 12px; margin-top: 12px; }
+      .clabe { font: 800 18px/1.4 ui-monospace, Menlo, monospace; margin: 6px 0 10px; user-select: all; overflow-wrap: anywhere; }
+      .cobro h3 { margin: 0 0 8px; font: 800 20px/1.2 var(--serif); }
+      .dato { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 7px 0; border-top: 1px dashed var(--b); }
+      .dato small { display: block; color: var(--t2); }
+      .dato b { overflow-wrap: anywhere; user-select: all; }
+      .dato .btn, .total .btn { flex: none; }
+      .foto input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+      .foto:focus-within { outline: 3px solid var(--m); }
+      .previa { display: block; max-width: 100%; max-height: 220px; margin: 10px auto 0; border-radius: 10px; }
+      .falta:empty { display: none; }
+      .cobro { margin-bottom: 12px; }
+      select option { color: #172448; }
       .total { position: fixed; bottom: 0; left: 0; right: 0; padding: 12px 16px max(12px, env(safe-area-inset-bottom)); background: var(--f); border-top: 1px solid var(--b); }
       .total .in { max-width: 520px; margin: 0 auto; display: flex; gap: 12px; align-items: center; }
       .total b { font-size: 22px; }
@@ -129,19 +161,83 @@
         var CANAL = { whatsapp: 'WhatsApp', instagram: 'Instagram', facebook: 'Facebook', telefono: 'Teléfono', otro: 'mensaje' };
         var claveCom = 'comandas:' + (M.nombre || 'cocina').toLowerCase().replace(/[^a-z0-9]+/g, '-');
         var carrito = {};
-        var form = { nombre: '', tel: '', modo: M.recoger !== false ? 'recoger' : 'domicilio', dir: '', hora: '', pago: (M.pagos && M.pagos[0]) || 'efectivo', notas: '' };
+        var form = { nombre: '', tel: '', modo: M.recoger !== false ? 'recoger' : 'domicilio', dir: '', hora: '', dia: '', pago: (M.pagos && M.pagos[0]) || 'efectivo', billete: '', notas: '' };
         var ultimo = null;
+        // ¿El pedido le llega sola a la cocina? Si no, se manda por mensaje.
+        var RECIBE = !!window.__PEDIDOS__ && !cocina && !!M.slug && location.pathname.indexOf('/m/') === 0 && !!window.fetch;
+        var puesto = { pausado: false, quedan: {}, dias: null, siguiente: null, espera: 30 }; // pausa, existencias y días abiertos, del servidor
+        var compro = { mensaje: '', imagen: '', error: '', enviando: false }; // comprobante que está por mandar
+        var enviando = false;
+        var errorEnvio = '';
+        var intento = null; // { id, firma }: repetir el mismo pedido usa el mismo id y no se duplica
+        var claveMio = 'pedido:' + (M.slug || '');
+        var mio = null; // su último pedido, para que vea cómo va
+        try { mio = RECIBE ? JSON.parse(localStorage.getItem(claveMio)) : null; } catch (e) {}
 
         document.title = M.nombre + ' · Menú';
         if (M.estilo === 'noche' || M.estilo === 'fresco') document.body.classList.add(M.estilo);
 
         function h(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+        // Próximos días de venta (hasta dos semanas). Vacío si es por temporada: todo es para la misma fecha.
+        function dias() {
+          if (RECIBE) return (puesto.dias || []).map(function (d) { return d.dia; }).filter(Boolean);
+          var h0 = M.horario || {};
+          if (M.tipo === 'temporada') return [];
+          var N = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
+          var l = [];
+          for (var i = 0; i < 14 && l.length < 7; i++) {
+            var d = new Date();
+            d.setDate(d.getDate() + i);
+            if (h0.dias && h0.dias.length && h0.dias.indexOf(N[d.getDay()]) < 0) continue;
+            l.push(d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2));
+          }
+          return l;
+        }
+        function diaTexto(iso) {
+          var p = iso.split('-');
+          var d = new Date(p[0], p[1] - 1, p[2]);
+          var t = d.toLocaleDateString('es-MX', { weekday: 'long', day: 'numeric', month: 'long' }).replace(',', '') + (d.getFullYear() === new Date().getFullYear() ? '' : ' de ' + d.getFullYear());
+          var dif = Math.round((d - new Date(new Date().setHours(0, 0, 0, 0))) / 864e5);
+          return dif === 0 ? 'Hoy, ' + t : dif === 1 ? 'Mañana, ' + t : t.charAt(0).toUpperCase() + t.slice(1);
+        }
+        function hora12(v) {
+          var m = /^(\d\d):(\d\d)$/.exec(v || '');
+          if (!m) return v || '';
+          return ((Number(m[1]) % 12) || 12) + (m[2] === '00' ? '' : ':' + m[2]) + (m[1] < 12 ? ' am' : ' pm');
+        }
+        // 'AAAA-MM-DDTHH:MM' dicho completo
+        function momento(v) { return diaTexto(v.slice(0, 10)).replace(/^(Hoy|Mañana), /, '').toLowerCase() + ' a las ' + hora12(v.slice(11)); }
+        function cuandoEs(c) { return [c.dia && 'el ' + diaTexto(c.dia).replace(/^(Hoy|Mañana), /, '').toLowerCase(), c.hora && 'a las ' + hora12(c.hora)].filter(Boolean).join(' '); }
+        function diaElegido() { return (puesto.dias || []).filter(function (d) { return d.dia === form.dia; })[0] || (puesto.dias || [])[0]; }
+        // Fuera de fecha: se le dice cuándo abre, en lugar de dejarlo llenar todo para nada.
+        function sinVenta() { return RECIBE && puesto.dias && !puesto.dias.length; }
+        function avisoSinVenta() {
+          if (!sinVenta()) return '';
+          var s = puesto.siguiente;
+          return '<div class="aviso">🗓️ ' + (s ? '<b>Todavía no se puede pedir.</b> La próxima venta es el ' + diaTexto(s.dia).toLowerCase() + '. Regresa a hacer tu pedido a partir del <b>' + momento(s.abre) + '</b>.' : '<b>Esta venta ya terminó.</b>' + (M.contacto ? ' Pregunta por la siguiente: ' + h(M.contacto) : '')) + '</div>';
+        }
+        function espera() { var n = puesto.espera || 30; return n < 60 ? n + ' minutos' : n === 60 ? '1 hora' : n < 1440 ? n / 60 + ' horas' : '1 día'; }
+        function quedan(nombre) { return puesto.quedan[nombre]; }
         function $(n) { return '$' + (Math.round(n) === n ? n : n.toFixed(2)); }
         function wa(c) { var d = String(c || '').replace(/\D/g, ''); if (d.length < 10 || d.length > 15) return null; return d.length === 10 ? '52' + d : d; }
         function comandas() { try { return JSON.parse(localStorage.getItem(claveCom)) || []; } catch (e) { return []; } }
         function guardarCom(l) { localStorage.setItem(claveCom, JSON.stringify(l)); }
         function envio() { return form.modo === 'domicilio' && M.costoEnvio ? M.costoEnvio : 0; }
-        function lineas() { return M.productos.filter(function (p) { return carrito[p.id] > 0; }).map(function (p) { return { id: p.id, nombre: p.nombre, cant: carrito[p.id], precio: p.precio, sub: p.precio * carrito[p.id] }; }); }
+        // Lo que se puede pedir: el producto, o cada una de sus opciones (rellenos, sabores) con su precio.
+        function variantes(p) {
+          if (!p.opciones || !p.opciones.length) return [{ id: p.id, nombre: p.nombre, precio: p.precio }];
+          return p.opciones.map(function (o, k) { return { id: p.id + '|' + k, corto: o.nombre, nombre: p.nombre + ' · ' + o.nombre, precio: p.precio + (o.precioExtra || 0) }; });
+        }
+        function lineas() {
+          var l = [];
+          M.productos.forEach(function (p) { variantes(p).forEach(function (v) { var c = carrito[v.id]; if (c > 0) l.push({ id: v.id, nombre: v.nombre, cant: c, precio: v.precio, sub: v.precio * c }); }); });
+          return l;
+        }
+        function botonesCant(id, nombre) {
+          var q = quedan(nombre);
+          if (q === 0) return '<div class="q agotado">Se acabó</div>';
+          return (q !== undefined && q <= 5 ? '<small class="pocos">Quedan ' + q + '</small>' : '') + '<div class="q"><button data-q="' + h(id) + '" data-d="-1" aria-label="Quitar ' + h(nombre) + '">−</button><span>' + (carrito[id] || 0) + '</span><button data-q="' + h(id) + '" data-d="1" aria-label="Agregar ' + h(nombre) + '">+</button></div>';
+        }
         function subtotal() { return lineas().reduce(function (s, l) { return s + l.sub; }, 0); }
 
         function cabecera() {
@@ -154,36 +250,91 @@
 
         function vistaMenu() {
           var h1 = M.productos.map(function (p) {
-            return '<div class="prod"><div class="e">' + h(p.emoji || '🍽️') + '</div><div><div class="n">' + h(p.nombre) + '</div>' + (p.descripcion ? '<div class="d">' + h(p.descripcion) + '</div>' : '') + '</div><div class="p">' + $(p.precio) + (p.unidad && p.unidad !== 'pieza' ? '<small>el ' + h(p.unidad) + '</small>' : '') + '</div></div>';
+            return '<div class="prod"><div class="e">' + h(p.emoji || '🍽️') + '</div><div><div class="n">' + h(p.nombre) + '</div>' + (p.descripcion ? '<div class="d">' + h(p.descripcion) + '</div>' : '') + (p.opciones && p.opciones.length ? '<div class="d"><b>Hay:</b> ' + h(p.opciones.map(function (o, k, l) { return o.nombre + (l.some(function (x) { return x.precioExtra; }) ? ' ' + $(p.precio + (o.precioExtra || 0)) : ''); }).join(', ')) + '</div>' : '') + '</div><div class="p">' + $(p.precio) + (p.unidad && p.unidad !== 'pieza' ? '<small>el ' + h(p.unidad) + '</small>' : '') + '</div></div>';
           }).join('');
           var info = '<div class="info">' +
-            (M.cuando ? '<div>📅 <b>' + h(M.cuando) + '</b></div>' : '') +
+            (M.cuando ? '<div>🗓️ <b>' + h(M.cuando) + '</b></div>' : '') +
             (M.entrega ? '<div>🛍️ ' + h(M.entrega) + (M.notaEntrega ? ' · ' + h(M.notaEntrega) : '') + '</div>' : '') +
             (M.zona ? '<div>📍 ' + h(M.zona) + '</div>' : '') +
             (M.contacto ? '<div>📲 Pide por ' + CANAL[M.canal] + ': <b>' + h(M.contacto) + '</b></div>' : '') +
             (M.anticipacion ? '<div>⏰ ' + h(M.anticipacion) + '</div>' : '') +
-            (M.pagos && M.pagos.length ? '<div>💵 Pago: ' + h(M.pagos.join(' o ')) + '</div>' : '') + '</div>';
+            (M.pagos && M.pagos.length ? '<div>💵 Pago: ' + h(M.pagos.join(' o ')) + (M.efectivo === 'exacto' ? ' (efectivo: trae el pago exacto)' : '') + '</div>' : '') + '</div>';
           var faq = M.faq && M.faq.length ? '<h3>Preguntas frecuentes</h3><dl class="faq">' + M.faq.map(function (q) { return '<dt>' + h(q.p) + '</dt><dd>' + h(q.r) + '</dd>'; }).join('') + '</dl>' : '';
-          return h1 + info + '<button class="btn prim ancho" data-ir="pedido">Hacer mi pedido →</button>' + faq;
+          return bannerMio() + (puesto.pausado ? avisoPausa() : '') + avisoSinVenta() + h1 + info + (sinVenta() ? '' : '<button class="btn prim ancho" data-ir="pedido">Hacer mi pedido →</button>') + faq;
         }
+
+        function avisoPausa() { return '<div class="aviso">⏸️ <b>La cocina no está recibiendo pedidos en este momento.</b> Vuelve a intentar más tarde' + (M.contacto ? ' o escríbele: ' + h(M.contacto) : '') + '.</div>'; }
+        var ESTADO = { nuevo: ['⏳', 'Recibido'], por_pagar: ['💳', 'Aceptado, falta tu pago'], confirmado: ['✅', 'Confirmado'], listo: ['🎉', 'Ya está'], entregado: ['🙌', 'Entregado'], cancelado: ['❌', 'Cancelado'] };
+        function estadoDe(c) {
+          if (c.estado === 'por_pagar' && c.comprobante) return ['🔎', 'Revisando tu pago'];
+          if (c.estado === 'por_pagar' && c.pagoRechazado) return ['⚠️', 'Tu pago no aparece'];
+          return ESTADO[c.estado] || ESTADO.nuevo;
+        }
+        // Qué sigue, dicho para quien pidió. Cada cambio de la cocina cambia este texto.
+        function queSigue(c) {
+          var domi = c.modo === 'domicilio';
+          if (c.estado === 'nuevo') return c.abre ? 'Recibimos tu pedido. Los pedidos para ese día abren el ' + momento(c.abre) + ': la cocina te contesta a partir de entonces.' : 'Recibimos tu pedido. La cocina te confirma en unos ' + espera() + '.' + (c.pago === 'transferencia' ? ' Cuando lo acepte, aquí te aparece a qué cuenta transferir.' : '');
+          if (c.estado === 'por_pagar') return c.comprobante ? 'Ya mandaste tu comprobante. La cocina lo está revisando y te confirma aquí.' : c.pagoRechazado ? 'La cocina todavía no ve tu pago. Revisa la cuenta y la cantidad, y manda otra vez tu comprobante.' : 'La cocina sí puede con tu pedido. Transfiere y manda tu comprobante para apartarlo.';
+          if (c.estado === 'confirmado') return (domi ? 'Te lo llevan ' : 'Te esperan ') + (cuandoEs(c) || 'pronto') + '. ' + (c.pagado ? 'Ya está pagado.' : c.pago === 'transferencia' ? 'Falta tu transferencia de ' + $(c.total) + '.' : (domi ? 'Ten listos ' : 'Acuérdate de llevar ') + $(c.total) + (M.efectivo === 'exacto' ? ' exactos' : '') + ' en efectivo.');
+          if (c.estado === 'listo') return (domi ? 'Va para allá.' : 'Ya puedes pasar por él.') + (c.pagado ? '' : ' Son ' + $(c.total) + '.');
+          if (c.estado === 'entregado') return '¡Gracias por tu pedido!';
+          return (c.motivo ? 'La cocina dice: «' + c.motivo + '».' : 'La cocina no pudo con este pedido.') + (c.pagado ? ' Escríbele para que te regrese tu dinero.' : '');
+        }
+        function bannerMio() {
+          if (!mio || mio.estado === 'entregado' || mio.estado === 'cancelado') return '';
+          return '<button class="mio" data-mio="1"><span>' + estadoDe(mio)[0] + '</span><span><b>Tu pedido #' + mio.folio + ': ' + estadoDe(mio)[1].toLowerCase() + '</b><small>Toca para verlo</small></span></button>';
+        }
+        function guardarMio(p) {
+          mio = p;
+          try { if (p) localStorage.setItem(claveMio, JSON.stringify(p)); else localStorage.removeItem(claveMio); } catch (e) {}
+        }
+
+        // Lo que falta se marca en su campo, en la misma pantalla.
+        var falta = null;
+        var FALTA = { items: 'Elige cuántos quieres: toca el botón +.', hora: 'Elige a qué hora.', nombre: cocina ? 'Escribe el nombre del cliente.' : 'Escribe tu nombre para que la cocina sepa de quién es.', dir: 'Escribe a dónde te lo llevan.', tel: 'Escribe tu WhatsApp a 10 dígitos para que te confirmen.' };
+        function malo(c) { return falta === c ? ' class="malo" aria-invalid="true"' : ''; }
+        function aviso(c) { return falta === c ? '<p class="falta" role="alert">' + FALTA[c] + '</p>' : ''; }
+        function faltar(c) {
+          falta = c;
+          render();
+          var el = document.querySelector(c === 'items' ? '#falta-items' : '[data-f="' + c + '"]');
+          if (c !== 'items') el.focus({ preventScroll: true });
+          el.scrollIntoView({ block: 'center' });
+        }
+        function notaRecoger() { return cocina ? '' : '<p class="peq">📍 ' + (M.notaEntrega ? h(M.notaEntrega) : 'La cocina te dice dónde recoger cuando confirme tu pedido.') + '</p>'; }
 
         function vistaPedido() {
           if (ultimo) return vistaConfirmacion();
           var prods = M.productos.map(function (p) {
-            var c = carrito[p.id] || 0;
-            return '<div class="prod"><div class="e">' + h(p.emoji || '🍽️') + '</div><div><div class="n">' + h(p.nombre) + '</div><div class="d">' + $(p.precio) + (p.unidad && p.unidad !== 'pieza' ? ' el ' + h(p.unidad) : '') + '</div></div><div class="q"><button data-q="' + h(p.id) + '" data-d="-1" aria-label="Menos">−</button><span>' + c + '</span><button data-q="' + h(p.id) + '" data-d="1" aria-label="Más">+</button></div></div>';
+            var conOp = p.opciones && p.opciones.length;
+            return '<div class="prod' + (conOp ? ' con-op' : '') + '"><div class="e">' + h(p.emoji || '🍽️') + '</div><div><div class="n">' + h(p.nombre) + '</div><div class="d">' + $(p.precio) + (p.unidad && p.unidad !== 'pieza' ? ' el ' + h(p.unidad) : '') + '</div></div>' +
+              (conOp ? '<div class="ops">' + variantes(p).map(function (v) { return '<div><span>' + h(v.corto) + (v.precio !== p.precio ? ' <small>' + $(v.precio) + '</small>' : '') + '</span>' + botonesCant(v.id, v.nombre) + '</div>'; }).join('') + '</div>' : botonesCant(p.id, p.nombre)) + '</div>';
           }).join('');
           var modos = '';
           if (M.recoger !== false && M.domicilio) modos = '<label class="c"><span>Entrega</span><div class="seg"><button data-modo="recoger" aria-pressed="' + (form.modo === 'recoger') + '">Paso a recoger</button><button data-modo="domicilio" aria-pressed="' + (form.modo === 'domicilio') + '">A domicilio' + (M.costoEnvio ? ' (+' + $(M.costoEnvio) + ')' : '') + '</button></div></label>';
-          var pagos = (M.pagos || ['efectivo']).map(function (p) { return '<option ' + (form.pago === p ? 'selected' : '') + '>' + h(p) + '</option>'; }).join('');
-          return (cocina ? '<p class="peq">Anota aquí los pedidos que te llegan por mensaje o en persona.</p>' : '') + prods +
+          var pagos = (M.pagos || ['efectivo']).map(function (p) { return '<button data-pago="' + h(p) + '" aria-pressed="' + (form.pago === p) + '">' + h(p.charAt(0).toUpperCase() + p.slice(1)) + '</button>'; }).join('');
+          var notaPago = '';
+          if (form.pago === 'efectivo' && M.efectivo === 'exacto') notaPago = '<p class="peq">Trae el pago exacto, por favor.</p>';
+          else if (form.pago === 'efectivo') notaPago = '<label class="c"><span>¿Con cuánto pagas? (para llevarte cambio)</span><input type="text" inputmode="decimal" maxlength="12" data-f="billete" placeholder="Ej. 200" value="' + h(form.billete) + '"></label>';
+          else if (form.pago === 'transferencia' && !cocina) notaPago = '<p class="peq">No transfieras todavía: cuando la cocina acepte tu pedido te ' + (RECIBE ? 'aparece aquí' : 'dice') + ' a qué cuenta.</p>';
+          var ds = cocina ? [] : dias();
+          if (ds.length && ds.indexOf(form.dia) < 0) form.dia = ds[0];
+          var del = RECIBE ? diaElegido() : null;
+          var horas = del ? del.horas : [];
+          if (horas.length && horas.indexOf(form.hora) < 0) form.hora = horas.length === 1 ? horas[0] : '';
+          if (sinVenta()) return bannerMio() + avisoSinVenta() + prods.replace(/<div class="q">.*?<\/div>/g, '');
+          return (puesto.pausado ? avisoPausa() : '') + (cocina ? '<p class="peq">Anota aquí los pedidos que te llegan por mensaje o en persona.</p>' : '') + '<div id="falta-items">' + aviso('items') + '</div>' + prods +
             '<div class="caja">' +
-            '<label class="c"><span>' + (cocina ? 'Nombre del cliente' : 'Tu nombre') + '</span><input type="text" maxlength="50" data-f="nombre" value="' + h(form.nombre) + '"></label>' +
+            '<label class="c"><span>' + (cocina ? 'Nombre del cliente' : 'Tu nombre') + '</span><input type="text" maxlength="50" data-f="nombre"' + malo('nombre') + ' value="' + h(form.nombre) + '"></label>' + aviso('nombre') +
             (cocina ? '<label class="c"><span>Teléfono (opcional)</span><input type="tel" maxlength="20" data-f="tel" value="' + h(form.tel) + '"></label>' : '') +
+            (RECIBE ? '<label class="c"><span>Tu WhatsApp</span><input type="tel" inputmode="tel" autocomplete="tel" maxlength="20" placeholder="10 dígitos" data-f="tel"' + malo('tel') + ' value="' + h(form.tel) + '"></label>' + aviso('tel') + '<p class="peq" style="margin-top:-4px">Para confirmarte. Solo lo ve la cocina.</p>' : '') +
+            (M.tipo === 'temporada' && M.horario && M.horario.fecha && !cocina && !ds.length ? '<p>🗓️ Para el <b>' + h(M.horario.fecha) + '</b></p>' : '') +
+            (ds.length === 1 ? '<p>🗓️ Para: <b>' + diaTexto(ds[0]) + '</b></p>' : ds.length ? '<label class="c"><span>¿Para qué día?</span><select data-f="dia">' + ds.map(function (d) { return '<option value="' + d + '"' + (d === form.dia ? ' selected' : '') + '>' + diaTexto(d) + '</option>'; }).join('') + '</select></label>' : '') +
+            (del && !del.abierto ? '<div class="aviso">🕗 Los pedidos para ese día abren el <b>' + momento(del.abre) + '</b>. Deja el tuyo y la cocina te contesta a partir de entonces.</div>' : '') +
             modos +
-            (form.modo === 'domicilio' ? '<label class="c"><span>Dirección de entrega</span><input type="text" maxlength="120" data-f="dir" value="' + h(form.dir) + '"></label>' : '') +
-            '<label class="c"><span>¿A qué hora?</span><input type="text" maxlength="40" data-f="hora" placeholder="' + h(M.cuando || '') + '" value="' + h(form.hora) + '"></label>' +
-            '<label class="c"><span>Forma de pago</span><select data-f="pago">' + pagos + '</select></label>' +
+            (form.modo === 'domicilio' ? '<label class="c"><span>Dirección de entrega</span><input type="text" maxlength="120" autocomplete="street-address" placeholder="Calle, número y alguna seña" data-f="dir"' + malo('dir') + ' value="' + h(form.dir) + '"></label>' + aviso('dir') : notaRecoger()) +
+            (horas.length ? '<label class="c"><span>' + (form.modo === 'domicilio' ? '¿A qué hora te lo llevan?' : '¿A qué hora pasas?') + '</span><select data-f="hora"' + malo('hora') + '><option value="">Elige la hora</option>' + horas.map(function (x) { return '<option value="' + x + '"' + (x === form.hora ? ' selected' : '') + '>' + hora12(x) + '</option>'; }).join('') + '</select></label>' + aviso('hora') : '<label class="c"><span>¿A qué hora?</span><input type="text" maxlength="40" data-f="hora" placeholder="' + h((M.horario && M.horario.horas) || 'Ej. 1 de la tarde') + '" value="' + h(form.hora) + '"></label>') +
+            '<div class="c"><span class="et">¿Cómo pagas?</span><div class="seg">' + pagos + '</div></div>' + notaPago +
             '<label class="c"><span>Notas</span><textarea maxlength="200" data-f="notas" placeholder="Sin cebolla, extra salsa…">' + h(form.notas) + '</textarea></label>' +
             '</div>';
         }
@@ -194,14 +345,126 @@
           if (c.envio) l.push('• Envío — ' + $(c.envio));
           l.push('', 'Total: ' + $(c.total), 'Nombre: ' + c.nombre);
           l.push('Entrega: ' + (c.modo === 'domicilio' ? 'a domicilio' + (c.dir ? ' (' + c.dir + ')' : '') : 'paso a recoger'));
-          if (c.hora) l.push('Hora: ' + c.hora);
-          l.push('Pago: ' + c.pago);
+          if (c.dia) l.push('Día: ' + diaTexto(c.dia).replace(/^(Hoy|Mañana), /, ''));
+          if (c.hora) l.push('Hora: ' + hora12(c.hora));
+          l.push('Pago: ' + pagoTexto(c));
           if (c.notas) l.push('Notas: ' + c.notas);
           return l.join('\n');
+        }
+        function pagoTexto(c) { return c.pago + (c.billete ? ' (paga con ' + c.billete + ')' : ''); }
+
+        // Pedido que ya está en el servidor: folio, cómo va, qué sigue y, si es transferencia, a dónde pagar.
+        function vistaEnviado() {
+          var c = ultimo;
+          var e = estadoDe(c);
+          var num = wa(M.contacto);
+          var vivo = c.estado !== 'cancelado' && c.estado !== 'entregado';
+          var t = 'Hola ' + M.nombre + ', te escribo por mi pedido #' + c.folio + ':\n' + textoPedido(c).split('\n').slice(2).join('\n');
+          return '<div class="caja"><div class="enviado ' + c.estado + '" role="status"><span>' + e[0] + '</span><div><b>Pedido #' + c.folio + ': ' + e[1].toLowerCase() + '</b><div>' + h(queSigue(c)) + '</div></div></div>' +
+            (c.datosPago !== undefined && !c.pagado ? cajaCobro(c) : '') +
+            (vivo ? cajaAvisos(c) : '') +
+            (c.modo === 'recoger' && vivo ? notaRecoger() : '') +
+            '<div class="ticket">' + h(textoPedido(c).split('\n').slice(2).join('\n')) + '</div>' +
+            (c.pagado ? '<p><b>Pagado ✓</b></p>' : '') +
+            '<div style="margin-top:12px">' + (M.canal === 'whatsapp' && num && vivo ? '<a class="btn verde ancho" target="_blank" rel="noopener" href="https://wa.me/' + num + '?text=' + encodeURIComponent(t) + '">Escribirle a la cocina</a>' : '') +
+            '<button class="btn sec ancho" style="margin-top:8px" data-otro="1">Hacer otro pedido</button></div></div>';
+        }
+
+        // La CLABE viene dentro del pedido, y solo cuando la cocina ya lo aceptó.
+        function cajaCobro(c) {
+          var d = c.datosPago;
+          if (!d) return '<div class="cobro"><b>Para transferir ' + $(c.total) + '</b><p>Pídele a la cocina los datos de su cuenta por WhatsApp.</p></div>';
+          var dato = function (n, v, copia) { return '<div class="dato"><span><small>' + n + '</small><b>' + h(v) + '</b></span>' + (copia ? '<button class="btn sec chico" data-copia="' + h(copia) + '">Copiar</button>' : '') + '</div>'; };
+          var datos = dato('CLABE', d.clabe.replace(/(\d{3})(\d{3})(\d{11})(\d)/, '$1 $2 $3 $4'), d.clabe) + (d.banco ? dato('Banco', d.banco) : '') + dato('A nombre de', d.titular) + dato('Cantidad', $(c.total), String(c.total)) + dato('Concepto', 'Pedido ' + c.folio, 'Pedido ' + c.folio);
+          // Ya mandó su comprobante: los datos se guardan para que no transfiera dos veces.
+          if (c.comprobante) return '<details class="cobro"' + (compro.imagen || compro.mensaje || compro.error ? ' open' : '') + '><summary>Ver la cuenta o mandar otro comprobante</summary>' + datos + formaComprobante() + '</details>';
+          return '<div class="cobro"><h3>Transfiere ' + $(c.total) + '</h3>' + datos + '<h3 style="margin-top:16px">¿Ya transferiste?</h3>' + formaComprobante() + '</div>';
+        }
+        function formaComprobante() {
+          return '<label class="btn sec ancho foto">' + (compro.imagen ? '✓ Foto lista · cambiar' : '📷 Agregar foto o captura') + '<input type="file" accept="image/*" data-foto="1"></label>' +
+            (compro.imagen ? '<img class="previa" alt="Tu comprobante" src="data:image/jpeg;base64,' + compro.imagen + '">' : '') +
+            '<label class="c"><span>Mensaje (opcional)</span><input type="text" maxlength="300" data-compro="1" placeholder="Ej. Ya te transferí" value="' + h(compro.mensaje) + '"></label>' +
+            '<p class="falta" role="alert" id="compro-error">' + h(compro.error) + '</p>' +
+            '<button class="btn prim ancho" data-mandar="1"' + (compro.enviando ? ' disabled' : '') + '>' + (compro.enviando ? 'Enviando…' : 'Mandar comprobante') + '</button>';
+        }
+        // La foto se hace chica aquí mismo: sube rápido con mala señal y se va sin los datos de dónde se tomó.
+        function leerFoto(archivo) {
+          compro.error = '';
+          var url = URL.createObjectURL(archivo);
+          var img = new Image();
+          img.onload = function () {
+            var lado = 1500, foto = '';
+            do {
+              var k = Math.min(1, lado / Math.max(img.width, img.height));
+              var cv = document.createElement('canvas');
+              cv.width = Math.max(1, Math.round(img.width * k));
+              cv.height = Math.max(1, Math.round(img.height * k));
+              var x = cv.getContext('2d');
+              x.fillStyle = '#fff';
+              x.fillRect(0, 0, cv.width, cv.height);
+              x.drawImage(img, 0, 0, cv.width, cv.height);
+              foto = cv.toDataURL('image/jpeg', 0.8).split(',')[1];
+              lado = lado * 0.7;
+            } while (foto.length > 800000 && lado > 300);
+            compro.imagen = foto;
+            URL.revokeObjectURL(url);
+            render();
+          };
+          img.onerror = function () { URL.revokeObjectURL(url); compro.error = 'No pudimos leer esa foto. Prueba con una captura de pantalla.'; render(); };
+          img.src = url;
+        }
+        function mandarComprobante() {
+          if (compro.enviando) return;
+          if (!compro.imagen && !compro.mensaje.trim()) { compro.error = 'Agrega la foto o escribe un mensaje.'; render(); return; }
+          compro.enviando = true;
+          compro.error = '';
+          render();
+          subir('comprobante', { imagen: compro.imagen, mensaje: compro.mensaje }).then(function (d) {
+            compro = { mensaje: '', imagen: '', error: '', enviando: false };
+            mostrarPedido(d);
+            window.scrollTo(0, 0);
+          }, function (e) {
+            compro.enviando = false;
+            compro.error = e.mensaje || 'No se pudo enviar. Revisa tu internet y toca otra vez.';
+            render();
+          });
+        }
+        function subir(que, datos) {
+          return fetch('/m/' + M.slug + '/pedido/' + ultimo.id + '/' + que, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(datos) })
+            .then(function (r) { return r.json().then(function (d) { if (!r.ok) throw { mensaje: d.error }; return d; }); });
+        }
+
+        // Aviso en su celular cuando la cocina conteste, aunque cierre la página.
+        var errorAvisos = '';
+        function cajaAvisos(c) {
+          if (c.aviso) return '<p class="peq">🔔 Tu celular te avisa cuando la cocina conteste.</p>';
+          if (errorAvisos) return '<p class="peq">' + errorAvisos + '</p>';
+          if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window) || Notification.permission === 'denied') return '<p class="peq">Deja abierta esta página, o regresa a este mismo menú: aquí ves cómo va.</p>';
+          return '<button class="btn sec ancho" data-avisos="1" style="margin:0 0 12px">🔔 Avísame cuando me contesten</button>';
+        }
+        function activarAvisos() {
+          var noSePudo = function () { errorAvisos = 'Tu celular no dejó activar avisos. Regresa a este mismo menú para ver cómo va.'; render(); };
+          Notification.requestPermission().then(function (p) {
+            if (p !== 'granted') return noSePudo();
+            return navigator.serviceWorker.register('/sw.js', { scope: '/m/' + M.slug }).then(function (reg) {
+              return esperarActivo(reg).then(function () { return fetch('/api/avisos'); }).then(function (r) { return r.json(); }).then(function (d) {
+                var bin = atob(d.llave.replace(/-/g, '+').replace(/_/g, '/'));
+                var llave = new Uint8Array(bin.length);
+                for (var i = 0; i < bin.length; i++) llave[i] = bin.charCodeAt(i);
+                return reg.pushManager.getSubscription().then(function (s) { return s || reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: llave }); });
+              });
+            }).then(function (s) { return subir('aviso', { destino: s.endpoint }); }).then(mostrarPedido);
+          }).catch(noSePudo);
+        }
+        function esperarActivo(reg) {
+          var w = reg.installing || reg.waiting;
+          if (reg.active || !w) return Promise.resolve();
+          return new Promise(function (ok) { w.addEventListener('statechange', function () { if (w.state === 'activated') ok(); }); });
         }
 
         function vistaConfirmacion() {
           var c = ultimo;
+          if (c.servidor) return vistaEnviado();
           var t = textoPedido(c);
           var num = wa(M.contacto);
           var botones = cocina
@@ -209,10 +472,9 @@
             : (M.canal === 'whatsapp' && num ? '<a class="btn verde ancho" target="_blank" rel="noopener" href="https://wa.me/' + num + '?text=' + encodeURIComponent(t) + '">Enviar por WhatsApp</a>' : '') +
               '<button class="btn sec ancho" style="margin-top:8px" data-copiar="1">Copiar mi pedido</button>';
           return '<div class="caja"><h2 style="margin-top:0">' + (cocina ? 'Comanda #' + c.folio + ' registrada ✓' : '¡Tu pedido está listo para enviar!') + '</h2>' +
-            (cocina ? '' : '<p class="peq">Mándalo a la cocina para que te lo confirme' + (M.contacto ? ' (' + CANAL[M.canal] + ': ' + h(M.contacto) + ')' : '') + '.</p>') +
-            '<div class="ticket">' + h(t) + '</div><div style="margin-top:12px">' + botones + '</div>' +
-            '<button class="btn sec ancho" style="margin-top:8px" data-otro="1">' + (cocina ? 'Anotar otra comanda' : 'Hacer otro pedido') + '</button></div>' +
-            (!cocina ? '<p class="peq">Demo: este pedido también se guardó en este dispositivo para que veas cómo llegaría al panel de comandas de la cocina.</p>' : '');
+            (cocina ? '' : '<p class="peq">Mándalo a la cocina para que te lo confirme' + (M.contacto ? ' (' + CANAL[M.canal] + ': ' + h(M.contacto) + ')' : '') + '.</p>' + (c.modo === 'recoger' ? notaRecoger() : '')) +
+            '<div class="ticket">' + h(t) + '</div>' + (!cocina && c.pago === 'transferencia' ? '<p class="peq">La cocina te dice a qué cuenta transferir cuando confirme tu pedido.</p>' : '') + '<div style="margin-top:12px">' + botones + '</div>' +
+            '<button class="btn sec ancho" style="margin-top:8px" data-otro="1">' + (cocina ? 'Anotar otra comanda' : 'Hacer otro pedido') + '</button></div>';
         }
 
         var SIG = { nuevo: 'preparando', preparando: 'listo', listo: 'entregado' };
@@ -245,30 +507,107 @@
 
         function render() {
           var cuerpo = vista === 'pedido' ? vistaPedido() : vista === 'cocina' && cocina ? vistaCocina() : vistaMenu();
-          raiz.innerHTML = '<div class="w">' + cabecera() + cuerpo + '<footer>Hecho con Abre tu cocina · Precios en MXN</footer></div>' + (vista === 'pedido' && !ultimo ? barraTotal() : '');
+          raiz.innerHTML = '<div class="w">' + cabecera() + cuerpo + '<footer>Hecho con Abre tu cocina · Precios en MXN</footer></div>' + (vista === 'pedido' && !ultimo && !sinVenta() ? barraTotal() : '');
         }
 
         function barraTotal() {
           var s = subtotal();
           var t = s + (s ? envio() : 0);
-          return '<div class="total"><div class="in"><div><span class="peq">Total</span><br><b>' + $(t) + '</b></div><button class="btn prim" style="flex:1" data-enviar="1" ' + (s ? '' : 'disabled') + '>' + (cocina ? 'Registrar comanda' : 'Armar mi pedido') + '</button></div></div>';
+          return '<div class="total"><div class="in"><div><span class="peq">Total</span><br><b>' + $(t) + '</b></div><button class="btn prim" style="flex:1" data-enviar="1" ' + (!enviando && !puesto.pausado ? '' : 'disabled') + '>' + (cocina ? 'Registrar comanda' : enviando ? 'Enviando…' : RECIBE ? 'Enviar mi pedido' : 'Armar mi pedido') + '</button></div>' + (errorEnvio ? '<p class="falta in" role="alert" style="display:block;margin:8px auto 0">' + h(errorEnvio) + '</p>' : '') + '</div>';
         }
 
         function nuevaComanda() {
           var items = lineas();
-          if (!items.length) return;
-          if (!form.nombre.trim()) { alert(cocina ? 'Escribe el nombre del cliente.' : 'Escribe tu nombre.'); return; }
+          if (!items.length) return faltar('items');
+          if (!form.nombre.trim()) return faltar('nombre');
+          if (RECIBE && !wa(form.tel)) return faltar('tel');
+          if (!cocina && form.modo === 'domicilio' && !form.dir.trim()) return faltar('dir');
+          if (RECIBE && !puesto.dias) { errorEnvio = 'No pudimos ver los horarios. Revisa tu internet y toca otra vez.'; return actualizarPuesto(); }
+          if (RECIBE && (diaElegido() || { horas: [] }).horas.length && !form.hora) return faltar('hora');
+          falta = null;
+          if (RECIBE) return enviarPedido();
           var l = comandas();
           var folio = String((l.reduce(function (m, c) { return Math.max(m, c.folioN || 0); }, 0) || 0) + 1);
           var s = subtotal();
-          var c = { id: Date.now().toString(36), folioN: Number(folio), folio: ('00' + folio).slice(-3), fecha: new Date().toISOString(), estado: 'nuevo', origen: cocina ? 'cocina' : 'cliente', nombre: form.nombre.trim(), tel: form.tel, modo: form.modo, dir: form.modo === 'domicilio' ? form.dir : '', hora: form.hora, pago: form.pago, notas: form.notas, items: items, envio: envio(), total: s + envio() };
-          l.push(c);
-          guardarCom(l);
+          var c = { id: Date.now().toString(36), folioN: Number(folio), folio: ('00' + folio).slice(-3), fecha: new Date().toISOString(), estado: 'nuevo', origen: cocina ? 'cocina' : 'cliente', nombre: form.nombre.trim(), tel: form.tel, modo: form.modo, dir: form.modo === 'domicilio' ? form.dir : '', dia: cocina ? '' : form.dia, hora: form.hora, pago: form.pago, billete: form.pago === 'efectivo' && M.efectivo !== 'exacto' ? form.billete.trim() : '', notas: form.notas, items: items, envio: envio(), total: s + envio() };
+          // Solo la cocina guarda comandas; en el celular del cliente no se queda nada.
+          if (cocina) { l.push(c); guardarCom(l); }
           ultimo = c;
           carrito = {};
           form.notas = '';
           window.scrollTo(0, 0);
           render();
+        }
+
+        function nuevoId() {
+          if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
+          return Array.prototype.map.call(crypto.getRandomValues(new Uint8Array(16)), function (b) { return ('0' + b.toString(16)).slice(-2); }).join('');
+        }
+        function enviarPedido() {
+          if (enviando) return;
+          var items = [];
+          M.productos.forEach(function (p) {
+            if (p.opciones && p.opciones.length) p.opciones.forEach(function (o, k) { if (carrito[p.id + '|' + k]) items.push({ id: p.id, opcion: o.nombre, cant: carrito[p.id + '|' + k] }); });
+            else if (carrito[p.id]) items.push({ id: p.id, cant: carrito[p.id] });
+          });
+          var datos = { items: items, nombre: form.nombre, tel: form.tel, modo: form.modo, dir: form.modo === 'domicilio' ? form.dir : '', dia: form.dia, hora: form.hora, pago: form.pago, billete: form.pago === 'efectivo' && M.efectivo !== 'exacto' ? form.billete.trim() : '', notas: form.notas, total: Math.round((subtotal() + envio()) * 100) / 100 };
+          var firma = JSON.stringify(datos);
+          if (!intento || intento.firma !== firma) intento = { id: nuevoId(), firma: firma };
+          datos.id = intento.id;
+          enviando = true;
+          errorEnvio = '';
+          render();
+          fetch('/m/' + M.slug + '/pedido', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(datos) })
+            .then(function (r) { return r.json().then(function (d) { if (!r.ok) throw { mensaje: d.error, status: r.status }; return d; }); })
+            .then(function (d) {
+              enviando = false;
+              intento = null;
+              carrito = {};
+              form.notas = '';
+              mostrarPedido(d);
+              window.scrollTo(0, 0);
+            })
+            .catch(function (e) {
+              enviando = false;
+              errorEnvio = e.mensaje || 'No se pudo enviar. Revisa tu internet y toca otra vez: no se duplica.';
+              if (e.status === 409) actualizarPuesto(); else render();
+            });
+        }
+        function mostrarPedido(d) {
+          var nuevo = !ultimo || ultimo.id !== d.id;
+          d.servidor = true;
+          var igual = ultimo && JSON.stringify(ultimo);
+          var antes = vista;
+          ultimo = d;
+          vista = 'pedido';
+          guardarMio(d);
+          if (nuevo || igual !== JSON.stringify(d) || vista !== antes) render(); // si nada cambió, no se le mueve lo que escribe
+          seguir();
+        }
+        // Mientras está viendo su pedido, se pregunta cada 15 segundos cómo va.
+        var relojMio;
+        function seguir() {
+          clearTimeout(relojMio);
+          if (!mio || mio.estado === 'entregado' || mio.estado === 'cancelado') return;
+          relojMio = setTimeout(function () { if (document.visibilityState === 'visible') consultar(mio.id); else seguir(); }, 15000);
+        }
+        function consultar(id, abrir) {
+          fetch('/m/' + M.slug + '/pedido/' + id).then(function (r) { return r.json().then(function (d) { return { s: r.status, d: d }; }); }).then(function (r) {
+            if (r.s === 404 || r.d.cerrado) { guardarMio(null); if (ultimo && ultimo.id === id) ultimo.estado = 'entregado'; if (!escribiendo()) render(); return; }
+            if (r.s !== 200) return seguir();
+            if (abrir || (ultimo && ultimo.id === id)) return mostrarPedido(r.d);
+            guardarMio(r.d);
+            if (vista === 'menu') render();
+            seguir();
+          }).catch(seguir);
+        }
+        function escribiendo() { return vista === 'pedido' && !ultimo; }
+        function actualizarPuesto() {
+          return fetch('/m/' + M.slug + '/estado').then(function (r) { return r.ok ? r.json() : puesto; }).catch(function () { return puesto; }).then(function (d) {
+            puesto = d;
+            M.productos.forEach(function (p) { variantes(p).forEach(function (v) { var q = quedan(v.nombre); if (q !== undefined && carrito[v.id] > q) carrito[v.id] = q; }); });
+            render();
+          });
         }
 
         function ticketTexto(c) {
@@ -277,7 +616,7 @@
           if (c.envio) l.push('Envío   ' + $(c.envio));
           l.push('--------------------------------', 'TOTAL ' + $(c.total), 'Cliente: ' + c.nombre + (c.tel ? ' · ' + c.tel : ''), 'Entrega: ' + (c.modo === 'domicilio' ? 'domicilio ' + (c.dir || '') : 'recoge'));
           if (c.hora) l.push('Hora: ' + c.hora);
-          l.push('Pago: ' + c.pago + '   Estado: ' + c.estado);
+          l.push('Pago: ' + pagoTexto(c) + '   Estado: ' + c.estado);
           if (c.notas) l.push('Notas: ' + c.notas);
           return l.join('\n');
         }
@@ -303,11 +642,24 @@
           var t = ev.target.closest('button, a');
           if (!t) return;
           var d = t.dataset;
-          if (d.v || d.ir) { vista = d.v || d.ir; ultimo = null; render(); window.scrollTo(0, 0); return; }
-          if (d.q) { carrito[d.q] = Math.max(0, Math.min(99, (carrito[d.q] || 0) + Number(d.d))); render(); return; }
-          if (d.modo) { form.modo = d.modo; render(); return; }
+          if (d.v || d.ir) { vista = d.v || d.ir; ultimo = null; errorEnvio = ''; render(); window.scrollTo(0, 0); return; }
+          if (d.mio) { consultar(mio.id, true); return; }
+          if (d.q) {
+            var tope = 99;
+            M.productos.forEach(function (p) { variantes(p).forEach(function (v) { if (v.id === d.q && quedan(v.nombre) !== undefined) tope = quedan(v.nombre); }); });
+            carrito[d.q] = Math.max(0, Math.min(tope, (carrito[d.q] || 0) + Number(d.d)));
+            errorEnvio = '';
+            if (falta === 'items') falta = null;
+            render();
+            return;
+          }
+          if (d.modo) { falta = null; form.modo = d.modo; render(); return; }
+          if (d.pago) { form.pago = d.pago; render(); return; }
+          if (d.copia) { (navigator.clipboard ? navigator.clipboard.writeText(d.copia) : Promise.reject()).then(function () { t.textContent = 'Copiado ✓'; }, function () { prompt('Cópialo de aquí:', d.copia); }); return; }
+          if (d.mandar) return mandarComprobante();
+          if (d.avisos) return activarAvisos();
           if (d.enviar) return nuevaComanda();
-          if (d.otro) { ultimo = null; render(); return; }
+          if (d.otro) { ultimo = null; compro = { mensaje: '', imagen: '', error: '', enviando: false }; render(); if (RECIBE) actualizarPuesto(); return; }
           if (d.copiar) { var tx = textoPedido(ultimo); (navigator.clipboard ? navigator.clipboard.writeText(tx) : Promise.reject()).then(function () { t.textContent = 'Copiado ✓'; }, function () { prompt('Copia tu pedido:', tx); }); return; }
           if (d.avanzar) { var l = comandas(); l.forEach(function (c) { if (c.id === d.avanzar && SIG[c.estado]) c.estado = SIG[c.estado]; }); guardarCom(l); render(); return; }
           if (d.cancelar) { if (!confirm('¿Cancelar esta comanda?')) return; var l2 = comandas(); l2.forEach(function (c) { if (c.id === d.cancelar) c.estado = 'cancelado'; }); guardarCom(l2); render(); return; }
@@ -318,12 +670,32 @@
         document.addEventListener('input', function (ev) {
           var f = ev.target.dataset.f;
           if (f) form[f] = ev.target.value;
+          if (ev.target.dataset.compro) { compro.mensaje = ev.target.value; compro.error = ''; document.getElementById('compro-error').textContent = ''; }
+          if (errorEnvio) { errorEnvio = ''; var ee = document.querySelector('.total .falta'); if (ee) ee.remove(); }
+          // Al escribir lo que faltaba se quita el aviso, sin redibujar (no pierde el cursor).
+          if (f && f === falta && ev.target.value.trim()) {
+            falta = null;
+            ev.target.classList.remove('malo');
+            ev.target.removeAttribute('aria-invalid');
+            var av = ev.target.closest('label').nextElementSibling;
+            if (av && !av.classList.contains('falta')) av = null;
+            if (av) av.remove();
+          }
         });
         document.addEventListener('change', function (ev) {
           var f = ev.target.dataset.f;
           if (f) form[f] = ev.target.value;
+          if (f === 'dia') { errorEnvio = ''; render(); } // cada día tiene sus horas
+          if (ev.target.dataset.foto && ev.target.files[0]) leerFoto(ev.target.files[0]);
         });
         render();
+        if (RECIBE) {
+          actualizarPuesto();
+          // Enlace que le mandó la cocina por WhatsApp: abre directo su pedido.
+          if (parametros.get('pedido')) consultar(parametros.get('pedido'), true);
+          else if (mio) consultar(mio.id, !!parametros.get('mi-pedido'));
+          if (navigator.serviceWorker) navigator.serviceWorker.addEventListener('message', function () { if (mio) consultar(mio.id, true); });
+        }
       })();
     </script>
   </body>
