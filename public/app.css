@@ -248,12 +248,13 @@ main.legal ul { padding-left: 20px; }
 .tarjeta.suave .chip.ej { background: #fff; border: 2px solid var(--borde); }
 canvas.tarjeta-qr { width: 100%; max-width: 360px; height: auto; display: block; margin: 8px auto; border-radius: 16px; box-shadow: var(--sombra); }
 
-/* Cuenta, llave y estado de guardado */
+/* Cuenta, correo y estado de guardado */
 button.pastilla { border: 0; cursor: pointer; min-height: 32px; padding: 4px 12px; }
 .nube { max-width: 560px; margin: 0 auto; padding: 6px 16px 0; font-size: 13px; color: var(--tinta2); text-align: right; min-height: 26px; }
 .nube.alerta { color: var(--alerta); font-weight: 700; }
-.tarjeta.llave { border: 2px solid var(--maiz); background: var(--suave); }
-.llave-num { font: 800 24px/1.3 ui-monospace, Menlo, monospace; letter-spacing: 1px; text-align: center; background: var(--papel); border-radius: 12px; padding: 12px 6px; margin: 10px 0; user-select: all; }
+.tarjeta.aviso-correo { border: 2px solid var(--maiz); background: var(--suave); }
+input.codigo { font-size: 30px; font-weight: 800; letter-spacing: 10px; text-align: center; }
+.correo { overflow-wrap: anywhere; }
 .fila-cocina { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 0; border-top: 1px solid var(--borde); }
 .fila-cocina span { display: block; overflow-wrap: anywhere; }
 /* Precio: primero lo importante */

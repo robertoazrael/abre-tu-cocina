@@ -116,7 +116,7 @@ La lógica está en [`server/http.mjs`](../server/http.mjs):
 
 ## 6. Cuenta, cocina guardada y menú
 
-- **La cuenta** ([`server/prospectos.mjs`](../server/prospectos.mjs)) se abre con un apodo y un contacto, y entrega una **llave** de 12 caracteres. Saber el WhatsApp de una cocina **no** deja entrar: ese número está a la vista en su menú. De la llave solo se guarda su huella.
+- **La cuenta** ([`server/prospectos.mjs`](../server/prospectos.mjs)) se abre con un apodo, un WhatsApp y un correo comprobado. Se entra con un **código de 6 números al correo** ([`server/acceso.mjs`](../server/acceso.mjs)): vive 10 minutos, admite 5 intentos y solo se guarda su huella. Si ya tiene cuenta, el correo trae también un enlace de un solo uso (no gasta el código), que abre únicamente el navegador donde se toca y hasta que se confirma con un botón; su dirección sale de la configuración (`URL_PUBLICA` o Netlify), no de la solicitud. Saber el WhatsApp de una cocina **no** deja entrar: ese número está a la vista en su menú. Si pierde el correo, lo cambia soporte después de llamarle, con aviso al correo anterior y 24 horas de espera. Las llaves de antes siguen abriendo hasta que se registra un correo.
 - **La cocina completa** vive en el servidor ([`server/cocinas.mjs`](../server/cocinas.mjs)). El menú público siempre se calcula ahí a partir de ella; por eso cambiar un precio cambia el menú sin volver a compartir nada.
 - **Dos celulares a la vez:** cada cambio sube `version`. Si alguien guarda sobre una versión vieja recibe un 409 con la vigente, en lugar de borrar lo del otro.
 - **Dónde vive el dato** es asunto de un solo archivo, [`server/almacen.mjs`](../server/almacen.mjs): Netlify Blobs o archivos. Ver [mudanza.md](mudanza.md).
@@ -137,7 +137,7 @@ npm test
 | --- | --- |
 | `tests/costos.test.mjs` | Fórmulas, redondeo, rangos, resultado parcial, precio manual, pérdida, simulador |
 | `tests/esquema.test.mjs` | Limpieza de datos, **privacidad del menú**, enlace ida y vuelta, coherencia de cartel y menú |
-| `tests/registro.test.mjs` | Cuenta, llave, dueños de cada menú, precios al día, datos de cobro privados |
+| `tests/registro.test.mjs` | Cuenta, código al correo, recuperación, dueños de cada menú, precios al día, datos de cobro privados |
 | `tests/mudanza.test.mjs` | Mismo comportamiento en archivos y en Netlify Blobs; copiar todo de un lado a otro; servidor portátil |
 | `tests/agente.test.mjs` | Bucle del agente con un Gemini simulado (sin gastar cuota): reintento tras un rechazo, respaldo de modelos, la llave no sale en la URL, los costos no se envían al modelo, coherencia de preguntas |
 

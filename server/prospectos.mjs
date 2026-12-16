@@ -1,24 +1,21 @@
 // Cuentas de las cocinas (el almacén se sigue llamando "prospectos" para conservar las que ya existen).
 //
-// La persona deja cómo le dicen y su WhatsApp o correo, y recibe la LLAVE de su cocina: un código
-// que abre su cuenta desde cualquier celular. Saber su número NO alcanza para entrar: el número
-// está a la vista en su menú.
+// Se entra con el correo y un código (acceso.mjs). Saber su WhatsApp NO alcanza: está a la vista en su menú.
 //
 //   prospectos/<cuenta>   alias, contactos, cupo, cocinas y menús. <cuenta> es un identificador al azar.
 //   contactos/<huella>    a qué cuenta pertenece un WhatsApp o correo (para no duplicar ni regalar cupo)
-//   llaves/<huella>       a qué cuenta abre una llave (nunca se guarda la llave, solo su huella)
 //   sesiones/<token>      celulares que ya entraron
+//   llaves/<huella>       las cuentas de antes entraban con una llave. Todavía abre, y se borra en cuanto
+//                         registran su correo. Ya no se dan llaves nuevas.
 //
-// Cuentas viejas (antes de la llave): su identificador era la huella del contacto. Siguen funcionando
-// en el celular donde están abiertas, y desde ahí crean su llave.
+// Cuentas aún más viejas: su identificador era la huella del contacto. También siguen funcionando.
 // No se pide nombre completo ni se guarda la IP. El aviso de privacidad está en /privacidad.
 
-import { randomUUID, randomInt, createHash } from 'node:crypto';
+import { randomUUID, createHash } from 'node:crypto';
 import { leer, guardar, crear, borrar, cambiar, listar } from './almacen.mjs';
 
 export const LIMITE_COCINAS = () => Number(process.env.LIMITE_COCINAS || 2);
 const RE_CORREO = /^[^\s@<>]{1,64}@[^\s@<>]{1,190}\.[a-z]{2,}$/i;
-const ALFABETO = 'ABCDEFGHJKMNPQRSTVWXYZ23456789'; // sin letras y números que se confunden (0 O, 1 I L, U V)
 
 const sha = (t) => createHash('sha256').update(t).digest('hex');
 
@@ -38,63 +35,50 @@ export function normalizarWhatsApp(v) {
 
 const huellaContacto = (tipo, valor) => sha(`${tipo === 'whatsapp' ? 'wa' : 'mail'}:${valor}`).slice(0, 32);
 
-/** ¿De qué cuenta es este contacto? null si de nadie. */
-async function cuentaDe(tipo, valor) {
+/** ¿De qué cuenta es este contacto? { cuenta, desde } o null. `desde`: correo que todavía no abre (cambio por soporte). */
+export async function buscarContacto(tipo, valor) {
+  if (!valor) return null;
   const h = huellaContacto(tipo, valor);
   const c = await leer('contactos', h);
-  if (c) return c.cuenta;
+  if (c) return { cuenta: c.cuenta, desde: c.desde || 0 };
   const vieja = await leer('prospectos', h); // cuentas viejas: el identificador es la huella
-  return vieja?.[tipo] === valor ? h : null;
+  return vieja?.[tipo] === valor ? { cuenta: h, desde: 0 } : null;
 }
 
-async function apartarContacto(tipo, valor, cuenta) {
-  const duena = await cuentaDe(tipo, valor);
+export async function apartarContacto(tipo, valor, cuenta, desde = 0) {
+  const duena = (await buscarContacto(tipo, valor))?.cuenta;
   if (duena) return duena === cuenta;
-  return crear('contactos', huellaContacto(tipo, valor), { cuenta });
+  return crear('contactos', huellaContacto(tipo, valor), desde ? { cuenta, desde } : { cuenta });
 }
 
-async function soltarContacto(tipo, valor, cuenta) {
+export async function soltarContacto(tipo, valor, cuenta) {
   const h = huellaContacto(tipo, valor);
   if ((await leer('contactos', h))?.cuenta === cuenta) await borrar('contactos', h);
 }
 
-function leerContacto(entrada, { alias, errores }) {
-  const whatsapp = normalizarWhatsApp(entrada?.whatsapp);
-  const correo = limpiar(entrada?.correo, 120).toLowerCase();
-  if (!alias) errores.push('Dinos cómo te llamamos.');
-  if (entrada?.whatsapp && !whatsapp) errores.push('Ese WhatsApp no parece completo (10 dígitos).');
-  else if (!whatsapp && !correo) errores.push('Déjanos tu WhatsApp o tu correo.');
-  if (correo && !RE_CORREO.test(correo)) errores.push('Ese correo no parece válido.');
-  return { whatsapp, correo };
+/** El correo en minúsculas, o '' si no parece correo. */
+export function limpiarCorreo(v) {
+  const c = limpiar(v, 120).toLowerCase();
+  return RE_CORREO.test(c) ? c : '';
 }
 
-// ---------- Llave y sesiones ----------
+function leerContacto(entrada, { alias, errores }) {
+  const whatsapp = normalizarWhatsApp(entrada?.whatsapp);
+  if (!alias) errores.push('Dinos cómo te llamamos.');
+  if (entrada?.whatsapp && !whatsapp) errores.push('Ese WhatsApp no parece completo (10 dígitos).');
+  else if (!whatsapp) errores.push('Escribe tu WhatsApp (10 dígitos).');
+  return { whatsapp };
+}
+
+// ---------- Sesiones y llave de antes ----------
 
 const limpiarLlave = (v) => String(v || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 
-/** Crea una llave nueva para la cuenta. La anterior deja de servir. Solo aquí se conoce completa. */
-export async function nuevaLlave(cuenta) {
-  const cruda = Array.from({ length: 12 }, () => ALFABETO[randomInt(ALFABETO.length)]).join('');
-  const huella = sha(`llave:${cruda}`);
-  await guardar('llaves', huella, { cuenta });
-  let anterior;
-  const p = await cambiar('prospectos', cuenta, (x) => {
-    anterior = x.llave;
-    return { ...x, llave: huella, actualizado: new Date().toISOString() };
-  });
-  if (!p) {
-    await borrar('llaves', huella);
-    return null;
-  }
-  if (anterior) await borrar('llaves', anterior);
-  return cruda.match(/.{4}/g).join('-');
-}
-
 // Cada cuenta tiene una «ronda». Cerrar las demás sesiones es pasar a la ronda siguiente: las
 // sesiones de rondas anteriores dejan de valer. (Con fechas, dos cosas en el mismo instante empatan.)
-const rondaDe = (x) => x?.ronda || 0;
+export const rondaDe = (x) => x?.ronda || 0;
 
-async function abrirSesion(cuenta, ronda = 0) {
+export async function abrirSesion(cuenta, ronda = 0) {
   const token = randomUUID();
   await guardar('sesiones', token, { clave: cuenta, ronda, creado: new Date().toISOString() });
   return token;
@@ -117,8 +101,8 @@ export async function cerrarOtras(s) {
   await guardar('sesiones', s.token, { clave: s.clave, ronda: p.ronda, creado: new Date().toISOString() });
 }
 
-/** Entrar con la llave desde otro celular. */
-export async function entrar(llave) {
+/** Entrar con la llave de antes. Al entrar se le pide registrar su correo. */
+export async function entrarConLlave(llave) {
   const cruda = limpiarLlave(llave);
   const l = cruda.length === 12 ? await leer('llaves', sha(`llave:${cruda}`)) : null;
   const p = l && (await leer('prospectos', l.cuenta));
@@ -130,70 +114,61 @@ export async function entrar(llave) {
 // ---------- Cuenta ----------
 
 export function datosCuenta(p) {
-  return { alias: p.alias, whatsapp: p.whatsapp, correo: p.correo, aceptaContacto: p.aceptaContacto, tieneLlave: Boolean(p.llave), quedan: quedanCocinas(p), cocinasMax: LIMITE_COCINAS() };
+  return { alias: p.alias, whatsapp: p.whatsapp, correo: p.correo, aceptaContacto: p.aceptaContacto, correoVerificado: Boolean(p.correoVerificado), cambioCorreo: p.cambio && p.cambio.correo !== p.correo ? p.cambio : null, quedan: quedanCocinas(p), cocinasMax: LIMITE_COCINAS() };
 }
 
-const YA_EXISTE = 'Ya hay una cuenta con ese contacto. Entra con la llave de tu cocina.';
-
+/** `correo` ya viene comprobado (acceso.mjs). */
 export async function registrar(entrada) {
   const alias = limpiar(entrada?.alias, 40);
   const errores = [];
-  const { whatsapp, correo } = leerContacto(entrada, { alias, errores });
+  const { whatsapp } = leerContacto(entrada, { alias, errores });
+  const correo = limpiarCorreo(entrada?.correo);
+  if (!correo) errores.push('Primero confirma tu correo.');
   if (entrada?.acepta !== true) errores.push('Necesitamos que aceptes el aviso de privacidad.');
   if (errores.length) return { ok: false, errores };
 
   const cuenta = randomUUID();
   const apartados = [];
   for (const [tipo, valor] of [['whatsapp', whatsapp], ['correo', correo]]) {
-    if (!valor) continue;
     if (!(await apartarContacto(tipo, valor, cuenta))) {
       for (const [t, v] of apartados) await soltarContacto(t, v, cuenta);
-      return { ok: false, existe: true, errores: [YA_EXISTE] };
+      return { ok: false, existe: true, duena: tipo === 'whatsapp' ? (await buscarContacto(tipo, valor))?.cuenta : null, errores: ['Ese correo ya tiene una cuenta. Entra con él.'] };
     }
     apartados.push([tipo, valor]);
   }
   const ahora = new Date().toISOString();
-  const p = { alias, whatsapp, correo, aceptaContacto: entrada?.aceptaContacto === true, cocinas: 0, cocinasIds: [], menus: [], creado: ahora, actualizado: ahora };
+  const p = { alias, whatsapp, correo, correoVerificado: true, aceptaContacto: entrada?.aceptaContacto === true, cocinas: 0, cocinasIds: [], menus: [], creado: ahora, actualizado: ahora };
   await guardar('prospectos', cuenta, p);
-  const llave = await nuevaLlave(cuenta);
-  return { ok: true, token: await abrirSesion(cuenta), llave, ...datosCuenta({ ...p, llave }) };
+  return { ok: true, token: await abrirSesion(cuenta), ...datosCuenta(p) };
 }
 
-/** Cambiar cómo le dicen, su WhatsApp o su correo. La cuenta y sus menús siguen siendo los mismos. */
+/** Cambiar cómo le dicen o su WhatsApp (el correo pide código: acceso.mjs). La cuenta y sus menús siguen siendo los mismos. */
 export async function actualizarCuenta(s, entrada) {
   const alias = limpiar(entrada?.alias, 40);
   const errores = [];
   const nuevo = leerContacto(entrada, { alias, errores });
   if (errores.length) return { ok: false, errores };
   const previo = s.prospecto;
-  const apartados = [];
-  for (const tipo of ['whatsapp', 'correo']) {
-    if (!nuevo[tipo] || nuevo[tipo] === previo[tipo]) continue;
-    if (!(await apartarContacto(tipo, nuevo[tipo], s.clave))) {
-      for (const t of apartados) await soltarContacto(t, nuevo[t], s.clave);
-      return { ok: false, existe: true, errores: ['Ese contacto ya está en otra cuenta.'] };
-    }
-    apartados.push(tipo);
-  }
-  const p = await cambiar('prospectos', s.clave, (x) => ({ ...x, alias, ...nuevo, aceptaContacto: entrada?.aceptaContacto === true, actualizado: new Date().toISOString() }));
-  for (const tipo of ['whatsapp', 'correo']) {
-    if (previo[tipo] && previo[tipo] !== nuevo[tipo]) await soltarContacto(tipo, previo[tipo], s.clave);
-  }
+  const { whatsapp } = nuevo;
+  if (whatsapp !== previo.whatsapp && !(await apartarContacto('whatsapp', whatsapp, s.clave))) return { ok: false, existe: true, errores: ['Ese WhatsApp ya está en otra cuenta.'] };
+  const p = await cambiar('prospectos', s.clave, (x) => ({ ...x, alias, whatsapp, aceptaContacto: entrada?.aceptaContacto === true, actualizado: new Date().toISOString() }));
+  if (previo.whatsapp && previo.whatsapp !== whatsapp) await soltarContacto('whatsapp', previo.whatsapp, s.clave);
   return { ok: true, prospecto: p, whatsappAnterior: previo.whatsapp };
 }
 
-/**
- * Soporte: la cocinera perdió su celular y su llave. El dueño del proyecto comprueba en persona o por
- * llamada que es ella, y aquí le saca una llave nueva. Se cierran todas las sesiones anteriores.
- */
-export async function llavePorSoporte({ whatsapp, correo }) {
-  const wa = normalizarWhatsApp(whatsapp);
-  const mail = limpiar(correo, 120).toLowerCase();
-  const cuenta = (wa && (await cuentaDe('whatsapp', wa))) || (mail && (await cuentaDe('correo', mail)));
-  if (!cuenta) return null;
-  const llave = await nuevaLlave(cuenta);
-  const p = await cambiar('prospectos', cuenta, (x) => ({ ...x, ronda: rondaDe(x) + 1 }));
-  return { alias: p.alias, llave };
+/** Deja ese correo como el de la cuenta, ya comprobado. Desde aquí la llave vieja ya no hace falta. */
+export async function ponerCorreo(cuenta, correo, { cerrarTodo = false } = {}) {
+  if (!(await apartarContacto('correo', correo, cuenta))) return null;
+  let previo;
+  const p = await cambiar('prospectos', cuenta, (x) => {
+    previo = x;
+    const { llave, cambio, ...resto } = x;
+    return { ...resto, correo, correoVerificado: true, ronda: rondaDe(x) + (cerrarTodo ? 1 : 0), actualizado: new Date().toISOString() };
+  });
+  await cambiar('contactos', huellaContacto('correo', correo), (c) => (c.desde ? { cuenta: c.cuenta } : null));
+  if (previo.llave) await borrar('llaves', previo.llave);
+  for (const viejo of [previo.correo, previo.cambio?.correo]) if (viejo && viejo !== correo) await soltarContacto('correo', viejo, cuenta);
+  return p;
 }
 
 // ---------- Cupo y pertenencias ----------

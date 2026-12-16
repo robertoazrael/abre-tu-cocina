@@ -17,8 +17,8 @@
 //    se derivan siempre de E.registro con lib/esquema.js (una sola fuente de verdad).
 // 5. El agente vive en el servidor (/api/agente). Este archivo solo le manda el
 //    relato o el registro aprobado y muestra lo que el agente hizo.
-// 6. Para usar el asistente con IA, la persona deja cómo le dicen y su WhatsApp o
-//    correo (fase 'registro'). Los ejemplos fijos no piden nada. Si la IA falla,
+// 6. Para usar el asistente con IA, la persona confirma su correo y deja cómo le dicen
+//    y su WhatsApp (fase 'registro'). Los ejemplos fijos no piden nada. Si la IA falla,
 //    NUNCA se cambia su historia por un guion: se le deja llenar su menú a mano.
 // 7. Textos para la persona sin palabras técnicas ("IA", "agente", "app"): esas
 //    solo aparecen en la pestaña «Por dentro», pensada para quien evalúa o estudia.
@@ -52,8 +52,8 @@ const inicial = () => ({
 });
 let E = cargar();
 let servidor = { ia: false, cocinasMax: 2, modelo: '' };
-// Sesión de la cuenta: { token, alias, whatsapp, correo, quedan, tieneLlave, llave? }. Se guarda aparte del
-// borrador. `llave` solo está mientras ella no confirma que ya la guardó.
+// Sesión de la cuenta: { token, alias, whatsapp, correo, quedan, correoVerificado, cambioCorreo }.
+// Se guarda aparte del borrador.
 const CLAVE_SESION = 'abre-tu-cocina:sesion';
 let sesion = (() => {
   try {
@@ -381,8 +381,7 @@ function render({ mantenerScroll = false } = {}) {
   pie.innerHTML = '';
   if (E.fase === 'inicio') vistaInicio();
   else if (E.fase === 'trabajando') vistaTrabajando();
-  else if (E.fase === 'registro') vistaRegistro();
-  else if (E.fase === 'entrar') vistaEntrar();
+  else if (['registro', 'entrar', 'correo'].includes(E.fase)) vistaAcceso();
   else if (E.fase === 'cuenta') vistaCuenta();
   else if (E.fase === 'entrevista') vistaEntrevista();
   else if (E.fase === 'resultados') vistaResultados();
@@ -444,72 +443,258 @@ function vistaInicio() {
   });
 }
 
-// ---------------- 1b. Registro ligero ----------------
-// A cambio de usar el asistente gratis, la persona deja cómo le dicen y su WhatsApp o correo.
-// No pedimos nombre completo. Cupo: servidor.cocinasMax cocinas nuevas por contacto.
-function vistaRegistro() {
-  const despues = E._despues === 'publicar' ? 'tu enlace corto' : 'tu menú';
+// ---------------- 1b. Entrar y registrarse ----------------
+// Todo empieza con el correo: le llega un código de 6 números y con él entra. Si ese correo no tenía
+// cuenta, solo faltan su apodo y su WhatsApp. No hay contraseñas. Las fases 'entrar', 'registro' y
+// 'correo' (cambiarlo desde Mi cuenta) comparten estas pantallas; `acceso.paso` dice en cuál va.
+// Se guarda en la pestaña porque al ir por el código a su correo el celular puede recargar la página.
+const CLAVE_ACCESO = 'abre-tu-cocina:acceso';
+let acceso = (() => {
+  try {
+    return JSON.parse(sessionStorage.getItem(CLAVE_ACCESO)) || { paso: 'correo' };
+  } catch {
+    return { paso: 'correo' };
+  }
+})();
+function irPaso(paso, cambios = {}) {
+  acceso = { ...acceso, ...cambios, paso };
+  guardarAcceso();
+  render();
+}
+function guardarAcceso() {
+  try {
+    sessionStorage.setItem(CLAVE_ACCESO, JSON.stringify(acceso));
+  } catch {}
+}
+
+const errorAcceso = (t, botones = '') => {
+  const caja = document.getElementById('err');
+  if (caja) caja.innerHTML = `<div class="error-caja" role="alert">${h(t)}${botones}</div>`;
+};
+
+/** Manda un formulario de acceso: un envío a la vez y el error a la vista. Devuelve la respuesta si salió bien. */
+async function pedirAcceso(ruta, datos, boton) {
+  if (boton?.disabled) return null;
+  if (boton) boton.disabled = true;
+  document.getElementById('err')?.replaceChildren();
+  const r = await api(ruta, datos).catch(() => ({ d: { error: 'No pudimos conectarnos. Revisa tu internet.' } }));
+  if (r.ok) return r.d;
+  if (boton) boton.disabled = false;
+  if (r.d.sinPase) irPaso('correo', { pase: null });
+  if (r.d.conCorreo) return errorAcceso(`${r.d.error} ¿Es tuya? Entra con ella.`, '<div class="botones" style="margin-top:8px"><button type="button" class="btn prim chico" data-a="acceso-ese-correo">Mandar el código a ese correo</button></div>');
+  errorAcceso(r.d.error || 'Algo falló. Intenta otra vez.', r.d.sinCorreo ? '<div class="botones" style="margin-top:8px"><button type="button" class="btn sec chico" data-a="acceso-ayuda">Pedir ayuda</button></div>' : '');
+  return null;
+}
+
+function formulario(id, alEnviar) {
+  const form = document.getElementById(id);
+  form.addEventListener('submit', (ev) => {
+    ev.preventDefault();
+    alEnviar(Object.fromEntries(new FormData(form)), form.querySelector('button[type=submit]'));
+  });
+  return form;
+}
+
+const PASOS_ACCESO = { correo: pasoCorreo, enlace: pasoEnlace, wa: pasoWhatsApp, codigo: pasoCodigo, datos: pasoDatos, ayuda: pasoAyuda, 'ayuda-lista': pasoAyudaLista, llave: pasoLlave };
+function vistaAcceso() {
+  if (acceso.paso === 'datos' && !acceso.pase) acceso.paso = 'correo';
+  if (E.fase === 'correo' && !['correo', 'codigo'].includes(acceso.paso)) acceso.paso = 'correo';
+  (PASOS_ACCESO[acceso.paso] || pasoCorreo)();
+}
+
+function pasoCorreo() {
+  const cambio = E.fase === 'correo';
+  const nueva = E.fase === 'registro';
   app.innerHTML = `
-    <h2 style="margin-top:12px">Antes de armar ${despues}…</h2>
-    <p class="sub">Es <b>gratis</b>. Solo dinos cómo te llamamos y dónde te encontramos.</p>
+    <h2 style="margin-top:12px">${cambio ? 'Tu correo' : nueva ? `Antes de armar ${E._despues === 'publicar' ? 'tu enlace' : 'tu menú'}…` : 'Entra a tu cocina'}</h2>
+    <p class="sub">${cambio ? 'Con él entras a tu cocina desde cualquier celular.' : nueva ? 'Es <b>gratis</b>. Con tu correo guardamos tu cocina para que no la pierdas. Si ya tienes cuenta, pon el mismo correo.' : 'Te mandamos un código a tu correo. No necesitas contraseña. Si es tu primera vez, aquí mismo creas tu cuenta.'}</p>
+    <form class="tarjeta" id="form-correo" novalidate>
+      <label class="campo"><span>Tu correo</span>
+        <input type="email" name="correo" inputmode="email" autocomplete="email" autocapitalize="none" spellcheck="false" maxlength="120" placeholder="nombre@gmail.com" value="${h(acceso.correo || '')}"></label>
+      <div id="err"></div>
+      <button class="btn prim ancho grande" type="submit">Mandarme el código →</button>
+    </form>
+    ${cambio
+      ? '<p class="centro"><button class="btn-txt" data-a="mi-cuenta">← Volver</button></p>'
+      : `<p class="centro"><button class="btn-txt" data-a="acceso-wa">No me acuerdo de mi correo</button></p>
+    <p class="centro"><button class="btn-txt" data-a="acceso-ayuda">Ya no puedo abrir ese correo</button></p>
+    ${nueva ? '<p class="centro"><button class="btn-txt" data-a="ir-ejemplos">Ver un ejemplo primero</button></p>' : '<p class="centro"><button class="btn-txt" data-a="acceso-llave">Tengo una llave de antes</button></p>'}`}`;
+  formulario('form-correo', async ({ correo }, boton) => {
+    const d = await pedirAcceso(cambio ? '/api/cuenta/correo' : '/api/codigo', { correo }, boton);
+    if (d) irPaso('codigo', { correo: d.para, para: d.para, whatsapp: '' });
+  });
+}
+
+function pasoWhatsApp() {
+  app.innerHTML = `
+    <h2 style="margin-top:12px">¿No te acuerdas de tu correo?</h2>
+    <p class="sub">Escribe el WhatsApp de tu cuenta y mandamos el código al correo que registraste.</p>
+    <form class="tarjeta" id="form-wa" novalidate>
+      <label class="campo"><span>Tu WhatsApp</span>
+        <input type="tel" name="whatsapp" inputmode="tel" autocomplete="tel" maxlength="20" placeholder="10 dígitos" value="${h(acceso.whatsapp || '')}"></label>
+      <div id="err"></div>
+      <button class="btn prim ancho grande" type="submit">Mandarme el código →</button>
+    </form>
+    <p class="centro"><button class="btn-txt" data-a="acceso-correo">← Volver</button></p>`;
+  formulario('form-wa', async ({ whatsapp }, boton) => {
+    const d = await pedirAcceso('/api/codigo', { whatsapp }, boton);
+    if (d) irPaso('codigo', { para: d.para, whatsapp });
+  });
+}
+
+function pasoCodigo() {
+  const cambio = E.fase === 'correo';
+  const quien = acceso.whatsapp ? { whatsapp: acceso.whatsapp } : { correo: acceso.correo };
+  app.innerHTML = `
+    <h2 style="margin-top:12px">Revisa tu correo</h2>
+    <p class="sub">Mandamos 6 números a <b>${h(acceso.para)}</b>.</p>
+    <form class="tarjeta" id="form-codigo" novalidate>
+      <label class="campo"><span>Escribe los 6 números</span>
+        <input type="text" class="codigo" name="codigo" inputmode="numeric" autocomplete="one-time-code" maxlength="12" placeholder="••••••"></label>
+      <div id="err"></div>
+      <button class="btn prim ancho grande" type="submit">${cambio ? 'Confirmar' : 'Entrar'} →</button>
+      <p class="peq centro" style="margin:12px 0 0">¿No te llega? Espera un minuto y busca también en <b>Spam</b> o correo no deseado. Si el correo trae un botón, puedes entrar desde ahí.</p>
+    </form>
+    <p class="centro"><button class="btn-txt" data-a="acceso-reenviar">Mandar otro código</button> · <button class="btn-txt" data-a="acceso-correo">Cambiar el correo</button></p>
+    ${cambio ? '' : '<p class="centro"><button class="btn-txt" data-a="acceso-ayuda">Ya no puedo abrir ese correo</button></p>'}`;
+  const form = formulario('form-codigo', async ({ codigo }, boton) => {
+    const d = await pedirAcceso(cambio ? '/api/cuenta/correo' : '/api/entrar', { ...quien, codigo }, boton);
+    if (!d) return;
+    if (d.nueva) return irPaso('datos', { pase: d.pase, correo: d.correo });
+    olvidarAcceso();
+    const { ok, ...cuenta } = d;
+    guardarSesion({ ...sesion, ...cuenta });
+    if (!cambio) return trasEntrar();
+    toast('Listo: ya entras con ese correo');
+    E.fase = 'cuenta';
+    guardar();
+    render();
+  });
+  // Con los 6 números completos entra solo; también si pega «Tu código es 123 456».
+  form.codigo.addEventListener('input', () => {
+    const n = form.codigo.value.replace(/\D/g, '').slice(0, 6);
+    if (form.codigo.value !== n) form.codigo.value = n;
+    if (n.length === 6) form.requestSubmit();
+  });
+  form.codigo.focus();
+}
+
+// Llegó por el botón de su correo. Entra hasta que toca «Entrar»: algunos correos abren los enlaces solos
+// para revisarlos, y así no lo gastan.
+function pasoEnlace() {
+  app.innerHTML = `
+    <h2 style="margin-top:12px">Ya casi entras</h2>
+    <p class="sub">Toca el botón para abrir tu cocina aquí.</p>
+    <form class="tarjeta" id="form-enlace" novalidate>
+      <div id="err"></div>
+      <button class="btn prim ancho grande" type="submit">Entrar a mi cocina →</button>
+    </form>
+    <p class="centro"><button class="btn-txt" data-a="acceso-correo">Pedir otro correo</button></p>${sesion?.token ? '<p class="centro"><button class="btn-txt" data-a="volver-cocina">← Volver a mi cocina</button></p>' : ''}`;
+  formulario('form-enlace', async (_, boton) => {
+    if (hayCambios() && !(await subirCocina())) return errorAcceso('Tienes cambios sin guardar. Revisa tu internet e intenta otra vez.');
+    const d = await pedirAcceso('/api/entrar', { enlace: acceso.enlace }, boton);
+    if (!d) return;
+    olvidarAcceso();
+    const { ok, ...cuenta } = d;
+    // Si aquí estaba abierta otra cuenta, su cocina no se mezcla con esta.
+    if (sesion?.token && sesion.correo !== cuenta.correo) E = inicial();
+    guardarSesion(cuenta);
+    await trasEntrar();
+  });
+}
+
+function olvidarAcceso() {
+  acceso = { paso: 'correo' };
+  guardarAcceso();
+}
+
+// A cambio de usar el asistente gratis deja cómo le dicen y su WhatsApp. No pedimos nombre completo.
+function pasoDatos() {
+  app.innerHTML = `
+    <h2 style="margin-top:12px">Ya casi. ¿Cómo te llamamos?</h2>
+    <p class="sub">Tu correo <b>${h(acceso.correo)}</b> quedó confirmado ✓</p>
     <form class="tarjeta" id="form-registro" novalidate>
       <label class="campo"><span>¿Cómo te dicen?</span>
-        <input type="text" name="alias" maxlength="40" autocomplete="nickname" placeholder="Ej. Doña Lupe, Tortas El Güero" value="${h(E._alias || '')}">
+        <input type="text" name="alias" maxlength="40" autocomplete="nickname" placeholder="Ej. Doña Lupe, Tortas El Güero">
         <small>No tiene que ser tu nombre completo. Como te conoce tu clientela.</small></label>
       <label class="campo"><span>Tu WhatsApp</span>
         <input type="tel" name="whatsapp" inputmode="tel" autocomplete="tel" maxlength="20" placeholder="10 dígitos">
-        <small>Para que te lleguen los pedidos. Antes de publicar decides qué número sale en tu menú.</small></label>
-      <label class="campo"><span>o tu correo</span>
-        <input type="text" name="correo" inputmode="email" autocomplete="email" maxlength="120" placeholder="Si prefieres no dar tu WhatsApp"></label>
-      <label class="casilla"><input type="checkbox" name="acepta"> Leí y acepto el <a href="/privacidad" target="_blank" rel="noopener">aviso de privacidad</a> y las <a href="/terminos" target="_blank" rel="noopener">condiciones del servicio</a>.</label>
+        <small>Para que te escriban tus clientes y para ayudarte si un día pierdes tu correo.</small></label>
+      <label class="casilla"><input type="checkbox" name="acepta"> <span>Leí y acepto el <a href="/privacidad" target="_blank" rel="noopener">aviso de privacidad</a> y las <a href="/terminos" target="_blank" rel="noopener">condiciones del servicio</a>.</span></label>
       <label class="casilla"><input type="checkbox" name="aceptaContacto"> Quiero que me avisen de herramientas nuevas para mi cocina.</label>
       <div id="err"></div>
-      <button class="btn prim ancho grande" type="submit">Seguir →</button>
-      <p class="peq centro">Con cada WhatsApp o correo puedes armar ${servidor.cocinasMax || 2} cocinas. Puedes corregirlas las veces que quieras.</p>
+      <button class="btn prim ancho grande" type="submit">Crear mi cuenta →</button>
+      <p class="peq centro">Puedes armar ${servidor.cocinasMax || 2} cocinas y corregirlas las veces que quieras.</p>
     </form>
-    <p class="centro"><button class="btn-txt" data-a="ir-entrar">Ya tengo cuenta</button> · <button class="btn-txt" data-a="ir-ejemplos">Ver un ejemplo primero</button></p>`;
-  document.getElementById('form-registro').addEventListener('submit', registrarme);
-}
-
-async function registrarme(ev) {
-  ev.preventDefault();
-  const f = new FormData(ev.target);
-  const datos = { alias: f.get('alias'), whatsapp: f.get('whatsapp'), correo: f.get('correo'), acepta: f.get('acepta') === 'on', aceptaContacto: f.get('aceptaContacto') === 'on' };
-  E._alias = datos.alias;
-  const boton = ev.target.querySelector('button[type=submit]');
-  boton.disabled = true;
-  try {
-    const r = await fetch('/api/registro', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(datos) });
-    const d = await r.json();
-    if (r.status === 409) {
-      boton.disabled = false;
-      document.getElementById('err').innerHTML = `<div class="error-caja">${h(d.error)}<div class="botones" style="margin-top:8px"><button type="button" class="btn sec chico" data-a="ir-entrar">Entrar con mi llave</button></div></div>`;
-      return;
-    }
-    if (!r.ok) throw new Error(d.error);
+    <p class="centro"><button class="btn-txt" data-a="acceso-correo">Usar otro correo</button></p>`;
+  formulario('form-registro', async (f, boton) => {
+    const datos = { pase: acceso.pase, correo: acceso.correo, alias: f.alias, whatsapp: f.whatsapp, acepta: f.acepta === 'on', aceptaContacto: f.aceptaContacto === 'on' };
+    const d = await pedirAcceso('/api/registro', datos, boton);
+    if (!d) return;
+    olvidarAcceso();
     const { ok, ...cuenta } = d;
     guardarSesion(cuenta);
-    if (E.registro && !E.ejemplo && !E.registro.pedido.contacto && datos.whatsapp) E.registro.pedido.contacto = datos.whatsapp;
+    if (E.registro && !E.ejemplo && !E.registro.pedido.contacto) E.registro.pedido.contacto = datos.whatsapp;
     avisarProspecto(datos);
-    const despues = E._despues;
-    E._despues = null;
-    if (despues === 'publicar') {
-      E.fase = 'resultados';
-      E.pestana = 'menu';
+    await trasEntrar();
+  });
+}
+
+function pasoAyuda() {
+  app.innerHTML = `
+    <h2 style="margin-top:12px">Te ayudamos a entrar</h2>
+    <p class="sub">Si ya no puedes abrir tu correo, lo cambiamos por otro.</p>
+    <form class="tarjeta" id="form-ayuda" novalidate>
+      <label class="campo"><span>El WhatsApp de tu cocina</span>
+        <input type="tel" name="whatsapp" inputmode="tel" autocomplete="tel" maxlength="20" placeholder="10 dígitos" value="${h(acceso.whatsapp || '')}"></label>
+      <label class="campo"><span>Un correo que sí puedas abrir</span>
+        <input type="email" name="correo" inputmode="email" autocapitalize="none" spellcheck="false" maxlength="120" placeholder="nombre@gmail.com"></label>
+      <label class="campo"><span>¿Qué pasó? (si quieres)</span>
+        <input type="text" name="mensaje" maxlength="400" placeholder="Ej. Cambié de celular y también de número"></label>
+      <div id="err"></div>
+      <button class="btn prim ancho grande" type="submit">Pedir ayuda →</button>
+    </form>
+    <div class="tarjeta suave peq"><b>¿Tu cocina sigue abierta en otro celular?</b><br>Ahí mismo puedes cambiar tu correo, sin esperar: entra a «Mi cuenta» y toca «Cambiar mi correo».</div>
+    <p class="centro"><button class="btn-txt" data-a="acceso-correo">← Volver</button></p>`;
+  formulario('form-ayuda', async (f, boton) => {
+    if (await pedirAcceso('/api/ayuda', f, boton)) irPaso('ayuda-lista', { correo: '', whatsapp: '' });
+  });
+}
+
+function pasoAyudaLista() {
+  app.innerHTML = `
+    <div class="exito" style="margin-top:12px"><h2>Recibimos tu mensaje</h2><p>Te llamamos al número de tu cocina para comprobar que eres tú.</p></div>
+    <div class="tarjeta"><p>Te vamos a preguntar algo de tu cocina, como tus precios o tus últimos pedidos. <b>Nunca te pediremos códigos ni datos de tu banco.</b></p>
+      <p style="margin-bottom:0">Después de la llamada, tu correo nuevo empieza a servir en 24 horas. Esa espera te protege si alguien más quisiera entrar.</p></div>
+    <p class="centro"><button class="btn-txt" data-a="acceso-correo">← Volver</button></p>`;
+}
+
+// Las cuentas de antes tenían una llave. Entra con ella y se le pide registrar su correo.
+function pasoLlave() {
+  app.innerHTML = `
+    <h2 style="margin-top:12px">Entra con tu llave</h2>
+    <p class="sub">Es la última vez que la necesitas: después entras con tu correo.</p>
+    <form class="tarjeta" id="form-llave" novalidate>
+      <label class="campo"><span>Tu llave</span>
+        <input type="text" name="llave" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="600" placeholder="ABCD-EFGH-2345" value="${h(acceso.llave || '')}"></label>
+      <div id="err"></div>
+      <button class="btn prim ancho grande" type="submit">Entrar →</button>
+    </form>
+    <p class="centro"><button class="btn-txt" data-a="acceso-correo">← Volver</button></p>`;
+  formulario('form-llave', async ({ llave }, boton) => {
+    const d = await pedirAcceso('/api/entrar', { llave: buscarLlave(llave) }, boton);
+    if (!d) return;
+    const { ok, ...cuenta } = d;
+    guardarSesion(cuenta);
+    olvidarAcceso();
+    if (!cuenta.correoVerificado) {
+      acceso.correo = cuenta.correo;
+      E.fase = 'correo';
       guardar();
-      render();
-      return publicarMenu().then(() => pintarPestana());
+      return render();
     }
-    if (d.quedan <= 0) {
-      E.fase = 'inicio';
-      render();
-      return mostrarSinCupo();
-    }
-    return entender();
-  } catch (e) {
-    document.getElementById('err').innerHTML = `<div class="error-caja">${h(e.message || 'No pudimos registrarte. Intenta de nuevo.')}</div>`;
-    boton.disabled = false;
-  }
+    await trasEntrar();
+  });
 }
 
 /** Copia del registro a Netlify Forms (aviso por correo al dueño del proyecto). Fuera de Netlify no hace nada. */
@@ -518,69 +703,43 @@ function avisarProspecto(d) {
   fetch('/', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: cuerpo }).catch(() => {});
 }
 
-// ---------------- 1c. Entrar y Mi cuenta ----------------
-// Se entra con la llave de la cocina, no con el número: el número está a la vista en su menú.
-function vistaEntrar() {
-  app.innerHTML = `
-    <h2 style="margin-top:12px">Entra a tu cocina</h2>
-    <p class="sub">Usa la llave que te dimos cuando abriste tu cuenta.</p>
-    <form class="tarjeta" id="form-entrar" novalidate>
-      <label class="campo"><span>🔑 Tu llave</span>
-        <input type="text" name="llave" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="600" placeholder="ABCD-EFGH-2345" value="${h(llavePendiente)}"></label>
-      <div id="err"></div>
-      <button class="btn prim ancho grande" type="submit">Entrar →</button>
-    </form>
-    <div class="tarjeta suave peq"><b>¿No encuentras tu llave?</b><br>Búscala en tu WhatsApp: escribe «llave» en el buscador. Si todavía tienes abierta tu cocina en otro celular, ahí puedes sacar una nueva en «Mi cuenta». Si perdiste las dos cosas, <a href="/privacidad.html#contacto" target="_blank" rel="noopener">escríbenos</a>.</div>
-    <p class="centro"><button class="btn-txt" data-a="ir-registro">Todavía no tengo cuenta</button></p>`;
-  document.querySelector('#form-entrar [name="llave"]').addEventListener('input', (ev) => {
-    const llave = buscarLlave(ev.target.value);
-    if (ev.target.value.length > 20 && llave.length === 14) ev.target.value = llave;
-  });
-  document.getElementById('form-entrar').addEventListener('submit', async (ev) => {
-    ev.preventDefault();
-    const boton = ev.target.querySelector('button[type=submit]');
-    boton.disabled = true;
-    const r = await api('/api/entrar', { llave: new FormData(ev.target).get('llave') }).catch(() => ({ d: { error: 'No pudimos conectarnos. Revisa tu internet.' } }));
-    if (!r.ok) {
-      boton.disabled = false;
-      document.getElementById('err').innerHTML = `<div class="error-caja">${h(r.d.error || 'No pudimos entrar.')}</div>`;
-      return;
-    }
-    llavePendiente = '';
-    const { ok, ...cuenta } = r.d;
-    guardarSesion(cuenta);
-    await trasEntrar();
-  });
-}
-let llavePendiente = '';
-
-/** Al entrar: si traía un borrador propio, se conserva; si no, se abre su cocina más reciente. */
+/** Con la cuenta abierta sigue con lo que estaba haciendo; si no estaba en nada, se abre su cocina más reciente. */
 async function trasEntrar() {
+  const despues = E._despues;
+  const contaba = E.fase === 'registro';
+  E._despues = null;
   const borrador = E.registro && !E.ejemplo && E.registro.productos.length;
-  const { d } = await api('/api/cocinas').catch(() => ({ d: {} }));
-  const cocinas = d.cocinas || [];
-  if (!borrador && cocinas.length) return abrirCocina(cocinas[0]);
   if (borrador) {
-    E.fase = E.publicado || E.acciones.generar ? 'resultados' : 'entrevista';
+    E.fase = despues === 'publicar' || E.publicado || E.acciones.generar ? 'resultados' : 'entrevista';
+    if (despues === 'publicar') E.pestana = 'menu';
+    guardar();
+    render();
+    if (despues === 'publicar') return publicarMenu().then(() => pintarPestana());
     await subirCocina();
-  } else E.fase = 'inicio';
+    return;
+  }
+  if (contaba && (E.relato || '').trim().length >= 10) {
+    if (sesion.quedan > 0) return entender();
+    E.fase = 'inicio';
+    guardar();
+    render();
+    return mostrarSinCupo();
+  }
+  const { d } = await api('/api/cocinas').catch(() => ({ d: {} }));
+  if (d.cocinas?.length) return abrirCocina(d.cocinas[0]);
+  E.fase = 'inicio';
   guardar();
   render();
 }
 
-const textoLlave = (llave) => `🔑 Llave de mi cocina (${sesion.alias}): ${llave}\nPara abrir mi cuenta en otro celular: ${location.origin}/#llave=${llave}\nNo compartir: quien la tenga puede cambiar mi menú y mis datos de cobro.`;
-
-/** Tarjeta para guardar la llave. Se queda a la vista hasta que ella dice que ya la guardó. */
-function tarjetaLlave() {
+// ---------------- 1c. Mi cuenta ----------------
+/** Aviso sobre su correo: alguien pidió cambiarlo, o todavía no lo registra. */
+function tarjetaCorreo() {
   if (!sesion) return '';
-  if (sesion.llave)
-    return `<div class="tarjeta llave" id="tarjeta-llave"><h3>🔑 Guarda la llave de tu cocina</h3>
-      <p class="peq">Si pierdes tu celular o cambias de número, con ella recuperas todo. No se la des a nadie que no sea de tu confianza.</p>
-      <div class="llave-num">${h(sesion.llave)}</div>
-      <div class="botones"><a class="btn verde chico" href="https://wa.me/${sesion.whatsapp || ''}?text=${encodeURIComponent(textoLlave(sesion.llave))}" target="_blank" rel="noopener">💬 Mandármela por WhatsApp</a><button class="btn sec chico" data-a="copiar-llave">Copiar</button></div>
-      <p style="margin:10px 0 0"><button class="btn-txt" data-a="llave-guardada">Ya la guardé ✓</button></p></div>`;
-  if (!sesion.tieneLlave)
-    return `<div class="tarjeta llave"><h3>🔑 Tu cocina todavía no tiene llave</h3><p class="peq">Sin ella, si pierdes este celular no podrás entrar a tu cocina.</p><button class="btn prim chico" data-a="nueva-llave">Sacar mi llave</button></div>`;
+  if (sesion.cambioCorreo)
+    return `<div class="tarjeta aviso-correo"><h3>¿Pediste cambiar tu correo?</h3><p>Nos pidieron que tu cuenta se abra con <b>${h(sesion.cambioCorreo.correo)}</b>. Si fuiste tú, no hagas nada.</p><button class="btn prim chico" data-a="no-fui-yo">No fui yo, deténganlo</button></div>`;
+  if (!sesion.correoVerificado)
+    return `<div class="tarjeta aviso-correo"><h3>Registra tu correo</h3><p>Así puedes volver a entrar a tu cocina si cambias o pierdes este celular.</p><button class="btn prim chico" data-a="cambiar-correo">Registrar mi correo</button></div>`;
   return '';
 }
 
@@ -591,20 +750,19 @@ async function vistaCuenta() {
   }
   app.innerHTML = `
     <h2 style="margin-top:12px">Mi cuenta</h2>
-    ${tarjetaLlave()}
+    ${tarjetaCorreo()}
     <div class="tarjeta"><h3>Mis cocinas</h3><div id="mis-cocinas"><p class="peq">Buscando…</p></div></div>
     <form class="tarjeta" id="form-cuenta" novalidate>
       <h3>Mis datos</h3>
       <label class="campo"><span>¿Cómo te dicen?</span><input type="text" name="alias" maxlength="40" value="${h(sesion.alias)}"></label>
       <label class="campo"><span>Tu WhatsApp</span><input type="tel" name="whatsapp" inputmode="tel" maxlength="20" value="${h((sesion.whatsapp || '').replace(/^52(?=\d{10}$)/, ''))}"><small>¿Cambiaste de número? Ponlo aquí y también cambia en tus menús.</small></label>
-      <label class="campo"><span>Tu correo</span><input type="text" name="correo" inputmode="email" maxlength="120" value="${h(sesion.correo)}"></label>
       <label class="casilla"><input type="checkbox" name="aceptaContacto" ${sesion.aceptaContacto ? 'checked' : ''}> Avísenme de herramientas nuevas para mi cocina.</label>
       <div id="err"></div>
       <button class="btn prim ancho" type="submit">Guardar mis datos</button>
     </form>
-    <div class="tarjeta"><h3>Seguridad</h3>
-      ${sesion.tieneLlave && !sesion.llave ? '<button class="btn sec ancho" data-a="nueva-llave">🔑 Sacar una llave nueva</button><p class="peq">La llave anterior deja de servir.</p>' : ''}
-      <button class="btn sec ancho" data-a="cerrar-otras">📵 Cerrar mi cuenta en los demás celulares</button>
+    <div class="tarjeta"><h3>Cómo entras</h3>
+      ${sesion.correoVerificado ? `<p>Entras con tu correo <b class="correo">${h(sesion.correo)}</b></p><button class="btn sec ancho" data-a="cambiar-correo" style="margin-bottom:8px">Cambiar mi correo</button>` : ''}
+      <button class="btn sec ancho" data-a="cerrar-otras">Cerrar mi cuenta en los demás celulares</button>
       <button class="btn sec ancho" data-a="salir" style="margin-top:8px">Salir en este celular</button>
     </div>
     <p class="centro"><button class="btn-txt" data-a="volver-cocina">← Volver</button></p>`;
@@ -612,7 +770,7 @@ async function vistaCuenta() {
     ev.preventDefault();
     const f = new FormData(ev.target);
     await subirCocina();
-    const r = await api('/api/cuenta', { alias: f.get('alias'), whatsapp: f.get('whatsapp'), correo: f.get('correo'), aceptaContacto: f.get('aceptaContacto') === 'on' }).catch(() => ({ d: {} }));
+    const r = await api('/api/cuenta', { alias: f.get('alias'), whatsapp: f.get('whatsapp'), aceptaContacto: f.get('aceptaContacto') === 'on' }).catch(() => ({ d: {} }));
     if (!r.ok) {
       document.getElementById('err').innerHTML = `<div class="error-caja">${h(r.d.error || 'No pudimos guardar. Revisa tu internet.')}</div>`;
       return;
@@ -639,8 +797,8 @@ async function vistaCuenta() {
 let misCocinas = [];
 
 function mostrarSinCupo(msg) {
-  document.getElementById('err').innerHTML = `<div class="error-caja">${h(msg || `Ya armaste tus ${servidor.cocinasMax || 2} cocinas con este contacto. Puedes seguir corrigiéndolas, o usar otro número.`)}
-    <div class="botones" style="margin-top:8px"><button class="btn sec chico" data-a="otro-contacto">Usar otro número</button><button class="btn sec chico" data-a="ir-ejemplos">Ver un ejemplo</button></div></div>`;
+  document.getElementById('err').innerHTML = `<div class="error-caja">${h(msg || `Ya armaste tus ${servidor.cocinasMax || 2} cocinas con esta cuenta. Puedes seguir corrigiéndolas.`)}
+    <div class="botones" style="margin-top:8px"><button class="btn sec chico" data-a="mi-cuenta">Ver mis cocinas</button><button class="btn sec chico" data-a="ir-ejemplos">Ver un ejemplo</button></div></div>`;
 }
 
 // ---------------- 2. Agente trabajando ----------------
@@ -1171,7 +1329,7 @@ function vistaResultados() {
     <div class="exito"><h2>¡${h(E.registro.negocio.nombre)} ya puede vender!</h2><p>${h(E.acciones.generar?.mensaje || 'Tu menú, tu cartel y tu ficha de costos salen del mismo registro: mismos precios y horarios.')}</p></div>
     ${tarjetaFalta()}
     ${tarjetaPedidos()}
-    ${E.ejemplo ? '' : tarjetaLlave()}
+    ${E.ejemplo ? '' : tarjetaCorreo()}
     <nav class="pestanas" role="tablist">${PESTANAS.map(([k, t]) => `<button role="tab" data-a="pestana" data-v="${k}" aria-selected="${E.pestana === k}">${t}</button>`).join('')}</nav>
     <section id="panel"></section>`;
   pie.innerHTML = `<div class="acciones-fijas"><div class="dentro"><button class="btn sec" data-a="editar">✎ Editar datos</button><button class="btn sec" data-a="nuevo">Empezar otra</button></div></div>`;
@@ -1555,11 +1713,11 @@ document.addEventListener('click', async (ev) => {
       guardar();
       render();
       return document.querySelector('.tarjeta.suave')?.scrollIntoView({ behavior: 'smooth' });
-    case 'otro-contacto':
     case 'ir-registro':
       E.fase = 'registro';
       break;
     case 'ir-entrar':
+      olvidarAcceso();
       E.fase = 'entrar';
       break;
     case 'crear-cuenta':
@@ -1597,28 +1755,51 @@ document.addEventListener('click', async (ev) => {
     case 'ver-pedidos':
       E.fase = 'puesto';
       break;
-    case 'copiar-llave':
-      return copiar(textoLlave(sesion.llave));
-    case 'llave-guardada': {
-      const { llave, ...resto } = sesion;
-      guardarSesion({ ...resto, tieneLlave: true });
-      return render({ mantenerScroll: true });
+    case 'mi-cuenta':
+      olvidarAcceso();
+      E.fase = 'cuenta';
+      break;
+    case 'cambiar-correo':
+      olvidarAcceso();
+      if (!sesion.correoVerificado) acceso.correo = sesion.correo;
+      E.fase = 'correo';
+      break;
+    case 'acceso-correo':
+      return irPaso('correo', { whatsapp: '' });
+    case 'acceso-wa':
+      return irPaso('wa');
+    case 'acceso-ese-correo': {
+      const whatsapp = document.querySelector('#form-registro [name=whatsapp]').value;
+      const d = await pedirAcceso('/api/codigo', { whatsapp }, el);
+      return d && irPaso('codigo', { para: d.para, whatsapp });
     }
-    case 'nueva-llave': {
-      if (sesion.tieneLlave && !confirm('¿Sacar una llave nueva? La anterior deja de servir.')) return;
-      const x = await api('/api/cuenta/llave', {}).catch(() => ({ d: {} }));
-      if (!x.ok) return toast(x.d.error || 'No pudimos sacar tu llave. Revisa tu internet.');
-      guardarSesion({ ...sesion, llave: x.d.llave, tieneLlave: true });
-      render({ mantenerScroll: true });
-      return document.getElementById('tarjeta-llave')?.scrollIntoView({ block: 'center' });
+    case 'acceso-ayuda':
+      return irPaso('ayuda');
+    case 'acceso-llave':
+      return irPaso('llave');
+    case 'acceso-reenviar': {
+      const quien = acceso.whatsapp ? { whatsapp: acceso.whatsapp } : { correo: acceso.correo };
+      if (await pedirAcceso(E.fase === 'correo' ? '/api/cuenta/correo' : '/api/codigo', quien, el)) {
+        toast('Te mandamos otro código. El anterior ya no sirve.');
+        setTimeout(() => (el.disabled = false), 30000);
+      }
+      return;
+    }
+    case 'no-fui-yo': {
+      const x = await api('/api/cuenta/no-fui-yo', {}).catch(() => ({ d: {} }));
+      if (!x.ok) return toast('No se pudo. Revisa tu internet e intenta otra vez.');
+      const { ok, ...cuenta } = x.d;
+      guardarSesion({ ...sesion, ...cuenta });
+      toast('Listo: tu correo no va a cambiar');
+      return render({ mantenerScroll: true });
     }
     case 'cerrar-otras': {
       const x = await api('/api/cuenta/cerrar-otras', {}).catch(() => ({}));
       return toast(x.ok ? 'Listo: tu cuenta solo quedó abierta aquí' : 'No se pudo. Revisa tu internet.');
     }
     case 'salir': {
-      if (!sesion.tieneLlave) return toast('Primero saca tu llave: sin ella no podrías volver a entrar.');
-      if (!confirm('¿Salir en este celular? Para volver a entrar necesitas tu llave.')) return;
+      if (!sesion.correoVerificado) return toast('Primero registra tu correo: sin él no podrías volver a entrar.');
+      if (!confirm(`¿Salir en este celular? Para volver a entrar te mandamos un código a ${sesion.correo}.`)) return;
       if (hayCambios() && !(await subirCocina())) return toast('Tienes cambios sin guardar. Revisa tu internet e intenta otra vez.');
       await api('/api/cuenta/salir', {}).catch(() => {});
       guardarSesion(null);
@@ -1865,20 +2046,42 @@ document.getElementById('pastilla-modo').addEventListener('click', () => {
 
 // ---------------- Arranque ----------------
 await estadoServidor();
-// Enlace que ella misma se mandó por WhatsApp: se llena la llave, pero entra hasta que toca «Entrar».
+// Enlace que ella misma se mandó por WhatsApp: (cuentas de antes) se llena la llave, pero entra hasta que toca «Entrar».
 const conLlave = new URLSearchParams(location.hash.slice(1)).get('llave');
 if (location.hash === '#pedidos') {
   history.replaceState(null, '', location.pathname + location.search);
   if (sesion) E.fase = 'trabajando';
 }
+const conEnlace = new URLSearchParams(location.hash.slice(1)).get('entrar');
+addEventListener('hashchange', () => location.hash.startsWith('#entrar=') && location.reload());
+if (conEnlace) {
+  history.replaceState(null, '', location.pathname + location.search);
+  acceso = { paso: 'enlace', enlace: conEnlace };
+  guardarAcceso();
+  if (E.fase !== 'registro') E.fase = 'entrar';
+}
 if (conLlave) {
   history.replaceState(null, '', location.pathname + location.search);
-  llavePendiente = conLlave.slice(0, 20);
+  acceso = { paso: 'llave', llave: conLlave.slice(0, 20) };
   E.fase = 'entrar';
 }
+const esperandoEntrar = () => ['registro', 'entrar'].includes(E.fase) && !['enlace', 'llave'].includes(acceso.paso);
 if (E.fase === 'trabajando') {
   E.fase = 'resultados';
   await irAPedidos();
+} else if (sesion && esperandoEntrar()) {
+  olvidarAcceso();
+  await trasEntrar();
 } else render();
+// Pidió el correo aquí y tocó el botón en otra pestaña de este mismo navegador: esta página entra sola.
+// Solo ve lo que este navegador ya guardó; si entró en otro celular o en otra app, aquí no pasa nada.
+function revisarSiYaEntro() {
+  if (document.visibilityState !== 'visible' || sesion || !esperandoEntrar() || !localStorage.getItem(CLAVE_SESION)) return;
+  olvidarAcceso();
+  location.reload();
+}
+document.addEventListener('visibilitychange', revisarSiYaEntro);
+addEventListener('pageshow', revisarSiYaEntro);
+addEventListener('storage', (e) => e.key === CLAVE_SESION && setTimeout(revisarSiYaEntro, 2000)); // deja que la otra termine de abrir
 navigator.serviceWorker?.addEventListener('message', (e) => e.data === 'ver-pedidos' && irAPedidos());
 programarSubida(300); // borradores hechos antes de tener cuenta o sin internet

@@ -5,6 +5,6 @@ import { manejar } from '../../server/http.mjs';
 // cf-connecting-ip. Sin Cloudflare (abre-tu-cocina.netlify.app) se usa la que ve Netlify.
 const ipDe = (req, context) => req.headers.get('cf-connecting-ip') || context?.ip || req.headers.get('x-nf-client-connection-ip') || 'anon';
 
-export default async (req, context) => manejar(req, { ip: ipDe(req, context) });
+export default async (req, context) => manejar(req, { ip: ipDe(req, context), sitio: context?.site?.url || process.env.URL });
 
 export const config = { path: ['/api/*', '/m/*'] };
