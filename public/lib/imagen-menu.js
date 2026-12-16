@@ -60,7 +60,7 @@ export function dibujarImagenMenu(canvas, menu, enlace) {
   // Cuándo
   ctx.fillStyle = P.tinta;
   ctx.font = fuente(700, 36);
-  if (menu.cuando) ctx.fillText('📅 ' + menu.cuando, W / 2, 350, W - 120);
+  if (menu.cuando) ctx.fillText('🗓️ ' + menu.cuando, W / 2, 350, W - 120);
 
   // Productos, centrados en el espacio entre el encabezado y el pie
   const yPie = H - 265;
@@ -113,7 +113,8 @@ export function dibujarImagenMenu(canvas, menu, enlace) {
   const xInfo = hayQR ? 290 : 80;
   ctx.fillStyle = '#fff';
   ctx.font = fuente(800, 46);
-  ctx.fillText(hayQR ? '📲 Escanea y pide' : '📲 Haz tu pedido', xInfo, yPie + 70);
+  const faltan = menu.productos.length - lista.length;
+  ctx.fillText(faltan > 0 ? `📲 Y ${faltan} más en el menú` : hayQR ? '📲 Escanea y pide' : '📲 Haz tu pedido', xInfo, yPie + 70);
   ctx.font = fuente(600, 30);
   const lineas = [menu.entrega, menu.contacto ? `WhatsApp ${menu.contacto}` : '', menu.zona ? '📍 ' + menu.zona : ''].filter(Boolean).slice(0, 3);
   lineas.forEach((l, i) => ctx.fillText(l, xInfo, yPie + 118 + i * 40, W - xInfo - 70));

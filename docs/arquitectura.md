@@ -25,6 +25,17 @@ Una persona describe con sus palabras qué cocina. Un **agente de IA** convierte
 
 Los módulos de `public/lib/` se usan **en los dos lados**: el navegador los importa directamente y el servidor los importa con rutas relativas. Así existe una sola implementación de cada regla.
 
+### Pedidos
+
+1. El cliente manda su pedido con `POST /m/<nombre>/pedido`. El servidor lo valida contra el menú vigente y calcula el total. El `id` lo genera el celular del cliente: si repite el envío, no se duplica.
+2. Se guarda en el almacén `puestos` (un documento por cocina, con escritura condicionada para que dos pedidos simultáneos no se pisen).
+3. `server/avisos.mjs` despierta a los celulares de la cocinera con una notificación sin contenido; `public/sw.js` la muestra.
+4. `public/puesto.js` pregunta cada 8 segundos con `GET /api/pedidos?cocina=…&v=…`; si nada cambió, el servidor contesta `{igual:true}`.
+5. El cliente ve el estado en `GET /m/<nombre>/pedido/<id>`, cada 15 segundos mientras tiene la página abierta.
+6. Al cerrar el día, los entregados pasan a un resumen sin teléfono, dirección ni notas. Lo que falte por entregar se queda en la lista.
+
+Estados: `nuevo` → `por_pagar` (solo transferencia: el cliente ya ve la CLABE y manda foto o mensaje) → `confirmado` → `listo` → `entregado`, o `cancelado` con su motivo. La foto vive aparte (almacén `comprobantes`), solo la ve la dueña y se borra al cerrar el día. Una foto no confirma nada: ella busca el depósito en su banco y lo marca. Los mensajes que lleguen por WhatsApp no entran solos al panel.
+
 ## 3. El dato central: el «registro»
 
 Todo gira alrededor de un objeto llamado **registro**, definido en [`public/lib/esquema.js`](../public/lib/esquema.js):
@@ -32,17 +43,18 @@ Todo gira alrededor de un objeto llamado **registro**, definido en [`public/lib/
 | Parte | Campos | ¿Es público? |
 | --- | --- | --- |
 | `negocio` | nombre, lema, zona (colonia o ciudad, **nunca domicilio**) | Sí |
-| `horario` | tipo (`semanal` o `temporada`), días, horas, fecha, apartarHasta | Sí |
+| `horario` | tipo (`semanal` o `temporada`), días, `abre`/`cierra`, `desde`/`hasta`, cuándo se puede pedir (`diasAntes`, `horaPedidos`, `cierranAntes`), zona horaria. Las reglas están en [`lib/ventas.js`](../public/lib/ventas.js); `horas`, `fecha` y `apartarHasta` son el texto que se muestra | Sí |
 | `entrega` | recoger, domicilio, costoEnvio, notaEntrega | Sí |
 | `pedido` | canal, contacto, anticipación, formas de pago | Sí |
-| `productos[]` (máx. 3) | nombre, descripción, emoji, unidad, **ingredientes con costo, rendimiento, empaque, otrosCostos**, precioManual | Solo nombre, descripción, emoji, unidad y precio final |
+| `pedido.transferencia` | CLABE, banco, titular | **No.** Solo llega dentro de un pedido que la cocina ya aceptó (`datosPago`) |
+| `productos[]` (máx. 30) | nombre, descripción, emoji, unidad, opciones (rellenos, sabores), **ingredientes con costo, rendimiento, empaque, otrosCostos**, precioManual | Solo nombre, descripción, emoji, unidad, opciones y precio final |
 | `meta` | modo (`margen` o `recargo`) y porcentaje | No |
 | `textos` | anuncio, cierre, preguntas frecuentes (los escribe la IA) | Sí |
 | `cartel` | estilo y titular | Sí |
 
 Dos funciones protegen este dato:
 
-- `normalizarRegistro(raw)` limpia **cualquier** entrada, venga del modelo o del formulario. Recorta textos, quita `<` y `>`, convierte `"$6"` en `6`, descarta números fuera de rango y limita a 3 productos y 12 ingredientes. Devuelve los errores encontrados para que el agente pueda corregirse.
+- `normalizarRegistro(raw)` limpia **cualquier** entrada, venga del modelo o del formulario. Recorta textos, quita `<` y `>`, convierte `"$6"` en `6`, descarta números fuera de rango y limita a 30 productos y 12 ingredientes. Devuelve los errores encontrados para que el agente pueda corregirse.
 - `menuPublico(reg)` construye el menú que se comparte copiando **solo campos permitidos**. Un producto sin precio de venta no se publica. Una prueba automática verifica que el resultado no contenga ingredientes, costos ni margen.
 
 ## 4. Las cuentas: `lib/costos.js`
@@ -102,9 +114,16 @@ La lógica está en [`server/http.mjs`](../server/http.mjs):
 - Registro ligero (apodo + WhatsApp o correo) con cupo de cocinas por contacto (`LIMITE_COCINAS`), límite por IP, tope por instancia (`LIMITE_TOTAL`) y tamaño máximo de solicitud, para que una demo abierta no gaste cuota sin control. La primera versión usaba un «código de demo»; se quitó porque la gente que cocina no lo entendía (ver `docs/como-se-construyo.md`).
 - Los errores se registran sin la llave ni el cuerpo de la solicitud.
 
-## 6. El menú compartible sin base de datos
+## 6. Cuenta, cocina guardada y menú
 
-El menú público se serializa en JSON, se codifica en base64url y viaja en el `#hash` del enlace (`menu.html#m=...`). El *hash* nunca se envía al servidor, así que no hace falta guardar nada y el enlace abre en incógnito. La desventaja es que, si cambias un precio, tienes que volver a compartir el enlace. Para un MVP es el mejor balance entre simplicidad y privacidad.
+- **La cuenta** ([`server/prospectos.mjs`](../server/prospectos.mjs)) se abre con un apodo y un contacto, y entrega una **llave** de 12 caracteres. Saber el WhatsApp de una cocina **no** deja entrar: ese número está a la vista en su menú. De la llave solo se guarda su huella.
+- **La cocina completa** vive en el servidor ([`server/cocinas.mjs`](../server/cocinas.mjs)). El menú público siempre se calcula ahí a partir de ella; por eso cambiar un precio cambia el menú sin volver a compartir nada.
+- **Dos celulares a la vez:** cada cambio sube `version`. Si alguien guarda sobre una versión vieja recibe un 409 con la vigente, en lugar de borrar lo del otro.
+- **Dónde vive el dato** es asunto de un solo archivo, [`server/almacen.mjs`](../server/almacen.mjs): Netlify Blobs o archivos. Ver [mudanza.md](mudanza.md).
+
+### Sin cuenta: el menú en el enlace
+
+El menú público se serializa en JSON, se codifica en base64url y viaja en el `#hash` del enlace (`menu.html#m=...`). El *hash* nunca se envía al servidor, así que no hace falta guardar nada y el enlace abre en incógnito. La desventaja es que, si cambias un precio, tienes que volver a compartir el enlace. Hoy se usa para la vista previa y el kit descargable.
 
 `menu.html` también es el **kit descargable**: `app.js` lo descarga, inyecta los datos en lugar del comentario `<!--DATOS-->` y lo guarda como un archivo que funciona sin internet. El panel de comandas usa `localStorage`, la memoria del propio navegador.
 
@@ -118,6 +137,8 @@ npm test
 | --- | --- |
 | `tests/costos.test.mjs` | Fórmulas, redondeo, rangos, resultado parcial, precio manual, pérdida, simulador |
 | `tests/esquema.test.mjs` | Limpieza de datos, **privacidad del menú**, enlace ida y vuelta, coherencia de cartel y menú |
+| `tests/registro.test.mjs` | Cuenta, llave, dueños de cada menú, precios al día, datos de cobro privados |
+| `tests/mudanza.test.mjs` | Mismo comportamiento en archivos y en Netlify Blobs; copiar todo de un lado a otro; servidor portátil |
 | `tests/agente.test.mjs` | Bucle del agente con un Gemini simulado (sin gastar cuota): reintento tras un rechazo, respaldo de modelos, la llave no sale en la URL, los costos no se envían al modelo, coherencia de preguntas |
 
 ## 8. Cómo extenderlo (ejercicios sugeridos)

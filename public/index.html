@@ -16,10 +16,21 @@
     <header class="barra">
       <a class="marca" href="/" id="ir-inicio"><span class="olla">🍲</span> Abre tu cocina</a>
       <span class="esp"></span>
-      <span class="pastilla" id="pastilla-modo">…</span>
+      <button type="button" class="pastilla" id="pastilla-modo">…</button>
     </header>
+    <div id="nube" class="nube" role="status"></div>
     <main id="app" aria-live="polite"></main>
     <div id="pie"></div>
+    <noscript><main><h1>Abre tu cocina</h1><p>Menús, pedidos y comunicación por WhatsApp para cocinas caseras y restaurantes. Activa JavaScript para armar tu menú.</p></main></noscript>
+    <footer class="pie-legal">
+      <p>Abre tu Cocina es un servicio operado por ABCWeb Informática (ABCWeb.Mx) — Roberto Azrael Medina Díaz · México.</p>
+      <nav aria-label="Información legal">
+        <a href="/privacidad">Política de Privacidad</a>
+        <a href="/terminos">Condiciones del Servicio</a>
+        <a href="/eliminacion-datos">Eliminación de Datos</a>
+        <a href="mailto:info@abretucocina.com">Contacto: info@abretucocina.com</a>
+      </nav>
+    </footer>
     <!-- Copia del registro ligero para Netlify Forms (aviso por correo). La app lo envía con fetch. -->
     <form name="prospecto" data-netlify="true" netlify-honeypot="sitio-web" hidden>
       <input name="sitio-web" /><input name="alias" /><input name="whatsapp" /><input name="correo" /><input name="novedades" />

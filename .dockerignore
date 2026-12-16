@@ -1,0 +1,12 @@
+node_modules
+.git
+.env*
+.datos
+datos
+respaldo*
+.publicar
+.netlify
+presentacion
+docs
+tests
+*.log

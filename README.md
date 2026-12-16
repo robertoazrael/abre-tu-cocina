@@ -14,8 +14,8 @@ Además incluye:
 
 - **Simulador de ventas** («¿y si vendo 15 por día?»).
 - Modo **por temporada**, para quien solo vende el 15 de septiembre, el 2 de febrero o en Navidad.
-- **Formulario de pedidos** dentro del menú: arma el pedido y lo manda por WhatsApp.
-- **Panel de comandas** local: pedidos por estado, lista de qué preparar, impresión o PDF y exportación a CSV.
+- **Pedidos en línea:** el cliente pide desde el menú, el pedido se guarda en el servidor y él ve cómo va. Elige día y hora de los que abrió la cocina; si es con transferencia, recibe la CLABE cuando lo aceptan y manda su comprobante ahí mismo.
+- **«Mis pedidos»** para la cocinera: por día, con sonido y notificación al celular, qué preparar, existencias («se acabó», «quedan 3»), pausa y cierre con lo vendido, lo cobrado y lo que le deben.
 - **Kit descargable en un solo HTML** que funciona sin internet.
 - **Guía para publicar** en WhatsApp Business, Instagram y Facebook, con textos para copiar, consejos para pagar publicidad y **fuentes verificadas** ([public/lib/recursos.js](public/lib/recursos.js)): ayuda oficial, un libro abierto de costeo de recetas, la NOM-251 y búsquedas de videos en YouTube.
 
@@ -88,7 +88,7 @@ Requisito: Node 20 o más reciente. Dos dependencias pequeñas: `@netlify/blobs`
 npm install
 cp .env.example .env      # pon tu GEMINI_API_KEY (opcional)
 npm run dev               # http://localhost:8788 (en local los datos van a .datos/)
-npm test                  # 30 pruebas: costos, privacidad del menú, bucle del agente, registro y enlaces cortos
+npm test                  # costos, privacidad del menú, agente, cuentas, enlaces y mudanza
 ```
 
 ### Variables de entorno (solo servidor)
@@ -98,7 +98,8 @@ npm test                  # 30 pruebas: costos, privacidad del menú, bucle del 
 | `GEMINI_API_KEY` | Llave de Gemini. Sin ella, la app corre en modo de ejemplo. |
 | `GEMINI_MODEL` | Opcional; lista separada por comas con respaldo. Por defecto `gemini-flash-lite-latest,gemini-flash-latest,gemini-2.5-flash-lite`. |
 | `LIMITE_COCINAS` | Cocinas nuevas con IA por contacto registrado (2). |
-| `CLAVE_ADMIN` | Opcional. Permite descargar los prospectos en CSV: `/api/prospectos?clave=…`. |
+| `CLAVE_ADMIN` | Opcional. CSV de prospectos (`/api/prospectos?clave=…`) y llave nueva para quien perdió la suya (`scripts/llave-soporte.mjs`). |
+| `URL_PUBLICA`, `CONFIAR_PROXY`, `DATOS_DIR`, `PORT` | Solo fuera de Netlify. Ver [docs/mudanza.md](docs/mudanza.md). |
 | `MODO_EJEMPLO` | `1` fuerza el modo de ejemplo. |
 | `LIMITE_POR_IP`, `LIMITE_TOTAL` | Llamadas por IP cada 10 minutos (20) y tope por instancia (300). |
 
@@ -113,12 +114,21 @@ netlify env:set CLAVE_ADMIN <clave-larga>      # opcional: CSV de prospectos
 netlify deploy --prod
 ```
 
+## Correr en cualquier servidor (Docker)
+
+```bash
+docker compose up -d --build     # http://localhost:8080, datos en un volumen
+```
+
+El mismo código corre en Netlify, en Docker o con `npm start`. Para cambiar de casa con todo y cuentas: [docs/mudanza.md](docs/mudanza.md).
+
 ## Límites y seguridad
 
-- El relato admite hasta 1,200 caracteres y el registro hasta 20 KB. Se aceptan máximo 3 productos y 12 ingredientes por producto. El agente da máximo 6 vueltas y cada corrida tiene un presupuesto de 24 s (`LIMITE_MS`) con modelos de respaldo si uno falla o se satura.
+- El relato admite hasta 1,200 caracteres y el registro hasta 120 KB. Se aceptan máximo 30 productos, 20 opciones y 12 ingredientes por producto. El agente da máximo 6 vueltas y cada corrida tiene un presupuesto de 24 s (`LIMITE_MS`) con modelos de respaldo si uno falla o se satura.
 - Protección de la cuota de IA: registro ligero, cupo por contacto, límite por IP y tope por instancia (en serverless, los dos últimos son de mejor esfuerzo). La cuenta de Google tiene además un tope de gasto.
-- El **menú público** pasa por `sanitizarMenu()`, que lo reconstruye campo por campo: lo que no es público se descarta. Con registro se guarda en Netlify Blobs con enlace corto; sin registro viaja dentro del `#hash` del enlace y no se guarda en ningún servidor.
-- Las **comandas** se guardan en el `localStorage` del dispositivo. Es un panel local pensado para empezar, no un sistema de pedidos en línea.
+- El **menú público** pasa por `sanitizarMenu()`, que lo reconstruye campo por campo: lo que no es público se descarta. Con cuenta se guarda en el servidor con enlace corto; sin cuenta solo hay vista previa.
+- **Cuenta:** se entra con la llave de la cocina, no con el número. La CLABE es privada y solo se entrega al confirmar un pedido.
+- Los **pedidos** viven en el servidor ([server/pedidos.mjs](server/pedidos.mjs)): los precios se calculan ahí, solo los ve su dueña y al cerrar el día se borran teléfono, dirección y notas del cliente. El kit descargable conserva un panel local de comandas (`localStorage`).
 - La guía de higiene, permisos e impuestos es información general, no asesoría legal ni fiscal.
 - Fuera de alcance: cuentas de Meta, integración oficial con WhatsApp, anuncios pagados, cobros y scraping de precios.
 
@@ -127,11 +137,11 @@ netlify deploy --prod
 ```
 public/            sitio estático (sin build)
   index.html       app móvil · privacidad.html (aviso de privacidad)
-  app.js, app.css  entrevista, resultados y pestañas
+  app.js, app.css  entrevista, resultados y pestañas · puesto.js («Mis pedidos») · sw.js (notificaciones)
   menu.html        menú público + pedidos + panel de comandas (autocontenido; también es el kit descargable)
   lib/             costos.js · esquema.js · cartel.js · imagen-menu.js · qr.js · ejemplos.js · recursos.js
 server/            agente.mjs (Gemini + herramientas) · ejemplo.mjs · http.mjs (rutas y límites)
-                   prospectos.mjs (registro ligero) · menus.mjs (enlaces cortos) · almacen.mjs (Blobs o archivos) · dev.mjs
+                   prospectos.mjs (cuentas y llave) · menus.mjs (enlaces cortos) · almacen.mjs (Blobs o archivos) · pedidos.mjs (pedidos y cierre del día) · avisos.mjs (notificaciones) · cocinas.mjs (cocina guardada) · servidor.mjs (servidor portátil)
 netlify/functions/ api.mjs → /api/* y /m/*
 tests/             node:test
 presentacion/      página de presentación del proyecto (sitio aparte, con formulario de contacto)

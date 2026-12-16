@@ -2,12 +2,18 @@
 // normalizarRegistro() valida y limpia cualquier entrada (del modelo o del formulario).
 
 import { analizarProducto, esNumero } from './costos.js';
+import { soloDigitos, clabeValida, bancoDeClabe } from './clabe.js';
+import { completarHorario, horasTexto, fechaTexto, apartarTexto, ahoraEn } from './ventas.js';
 
 export const DIAS = ['lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado', 'domingo'];
 export const CANALES = ['whatsapp', 'instagram', 'facebook', 'telefono', 'otro'];
-export const PAGOS = ['efectivo', 'transferencia', 'tarjeta'];
+export const PAGOS = ['efectivo', 'transferencia'];
+// «tarjeta» ya no se ofrece (no decía cómo se cobra), pero se respeta en los menús que ya la tenían.
+const PAGOS_LEIBLES = [...PAGOS, 'tarjeta'];
+export const EFECTIVO = ['', 'cambio', 'exacto']; // sin decir · llevo cambio · trae el pago exacto
 export const ESTILOS_CARTEL = ['calido', 'fresco', 'noche'];
-export const MAX_PRODUCTOS = 3;
+export const MAX_PRODUCTOS = 30;
+export const MAX_OPCIONES = 20; // «¿De qué hay?»: una torta con muchos rellenos es UN producto con opciones
 export const MAX_INGREDIENTES = 12;
 
 function texto(v, max = 120) {
@@ -43,9 +49,10 @@ function normalizarDia(d) {
 export function registroVacio() {
   return {
     negocio: { nombre: '', lema: '', zona: '' },
-    horario: { tipo: 'semanal', dias: [], horas: '', fecha: '', apartarHasta: '' },
+    // abre/cierra: hora de venta · desde/hasta: fechas de temporada · los pedidos abren `diasAntes` a las `horaPedidos` (ventas.js)
+    horario: { tipo: 'semanal', dias: [], horas: '', fecha: '', apartarHasta: '', abre: '', cierra: '', desde: '', hasta: '', diasAntes: null, horaPedidos: '08:00', cierranAntes: null, zonaHoraria: '' },
     entrega: { recoger: true, domicilio: false, costoEnvio: null, notaEntrega: '' },
-    pedido: { canal: 'whatsapp', contacto: '', anticipacion: '', pagos: ['efectivo'] },
+    pedido: { canal: 'whatsapp', contacto: '', anticipacion: '', pagos: ['efectivo'], efectivo: '', transferencia: { clabe: '', banco: '', titular: '' } },
     productos: [],
     meta: { modo: 'margen', porcentaje: 40 },
     textos: { anuncio: '', cierre: '', faq: [] },
@@ -65,7 +72,17 @@ export function productoVacio(i = 0) {
     empaque: null,
     otrosCostos: null,
     precioManual: null,
+    opciones: [],
   };
+}
+
+// precioExtra puede ser negativo (un relleno más barato), pero el precio final siempre queda en $1 o más.
+function opcionesDe(v, precio = null) {
+  return lista(v, MAX_OPCIONES, (o) => {
+    const n = texto(o?.nombre, 40);
+    const extra = numero(o?.precioExtra, { min: -5000, max: 5000 }) ?? 0;
+    return n ? { nombre: n, precioExtra: precio !== null && precio + extra < 1 ? 0 : extra } : null;
+  });
 }
 
 function soloEmoji(v) {
@@ -74,6 +91,8 @@ function soloEmoji(v) {
   const m = t.match(/\p{Extended_Pictographic}(️|‍\p{Extended_Pictographic})*/u);
   return m ? m[0] : '';
 }
+
+const camposVenta = (h) => ({ abre: h.abre, cierra: h.cierra, desde: h.desde, hasta: h.hasta, diasAntes: h.diasAntes, horaPedidos: h.horaPedidos, cierranAntes: h.cierranAntes, zonaHoraria: h.zonaHoraria });
 
 /** Devuelve { registro, errores } — errores describe lo que se descartó o corrigió. */
 export function normalizarRegistro(raw) {
@@ -92,6 +111,7 @@ export function normalizarRegistro(raw) {
   base.horario.horas = texto(h.horas, 60);
   base.horario.fecha = texto(h.fecha, 60);
   base.horario.apartarHasta = texto(h.apartarHasta, 60);
+  base.horario = completarHorario({ ...base.horario, ...camposVenta(h) });
 
   const e = r.entrega || {};
   base.entrega.recoger = e.recoger !== false;
@@ -104,8 +124,13 @@ export function normalizarRegistro(raw) {
   base.pedido.canal = CANALES.includes(p.canal) ? p.canal : 'whatsapp';
   base.pedido.contacto = texto(p.contacto, 60);
   base.pedido.anticipacion = texto(p.anticipacion, 80);
-  const pagos = Array.isArray(p.pagos) ? p.pagos.filter((x) => PAGOS.includes(x)) : [];
+  const pagos = Array.isArray(p.pagos) ? p.pagos.filter((x) => PAGOS_LEIBLES.includes(x)) : [];
   base.pedido.pagos = pagos.length ? [...new Set(pagos)] : ['efectivo'];
+  base.pedido.efectivo = EFECTIVO.includes(p.efectivo) ? p.efectivo : '';
+  // Datos de cobro: PRIVADOS. Nunca van al menú público, al cartel ni al modelo de lenguaje.
+  const tr = p.transferencia || {};
+  const clabe = soloDigitos(tr.clabe);
+  base.pedido.transferencia = { clabe, banco: texto(tr.banco, 40) || bancoDeClabe(clabe), titular: texto(tr.titular, 80) };
 
   const prods = Array.isArray(r.productos) ? r.productos : [];
   if (prods.length > MAX_PRODUCTOS) errores.push(`Solo se aceptan ${MAX_PRODUCTOS} productos; se ignoraron los demás.`);
@@ -130,6 +155,7 @@ export function normalizarRegistro(raw) {
       empaque: numero(x?.empaque, { max: 1000 }),
       otrosCostos: numero(x?.otrosCostos, { max: 20000 }),
       precioManual: numero(x?.precioManual, { min: 1, max: 20000 }),
+      opciones: opcionesDe(x?.opciones),
     };
   });
   base.productos.forEach((x, i) => {
@@ -163,18 +189,64 @@ export function faltantesPublicacion(reg) {
   if (!reg.productos.length) f.push({ campo: 'productos', motivo: 'Al menos un producto' });
   if (reg.horario.tipo === 'semanal' && !reg.horario.dias.length)
     f.push({ campo: 'horario.dias', motivo: 'Qué días vendes' });
-  if (reg.horario.tipo === 'temporada' && !reg.horario.fecha)
+  if (reg.horario.tipo === 'temporada' && !reg.horario.desde)
     f.push({ campo: 'horario.fecha', motivo: 'Para qué fecha vendes' });
-  if (!reg.horario.horas) f.push({ campo: 'horario.horas', motivo: 'Horario de entrega o recogida' });
-  if (!reg.pedido.contacto) f.push({ campo: 'pedido.contacto', motivo: 'Cómo te contactan para pedir' });
+  if (!reg.horario.abre || !reg.horario.cierra) f.push({ campo: 'horario.horas', motivo: 'Horario de entrega o recogida' });
+  if (!contactoValido(reg.pedido)) f.push({ campo: 'pedido.contacto', motivo: 'Cómo te contactan para pedir' });
   return f;
+}
+
+/** Sin esto, el cliente arma su pedido y no tiene a quién mandarlo. */
+export function contactoValido(pedido) {
+  const c = texto(pedido?.contacto, 60);
+  return ['whatsapp', 'telefono'].includes(pedido?.canal) ? Boolean(numeroWhatsApp(c)) : Boolean(c);
+}
+
+/** ¿Puede darle al cliente los datos para transferir? */
+export function transferenciaLista(pedido) {
+  const t = pedido?.transferencia;
+  return Boolean(pedido?.pagos?.includes('transferencia') && clabeValida(t?.clabe) && t?.titular);
+}
+
+/**
+ * Lo que IMPIDE publicar, en palabras de ella. Lo usan la pantalla y el servidor, así nunca se contradicen.
+ * `campo` dice dónde se arregla.
+ */
+export function bloqueosPublicar(reg, { ejemplo = false } = {}) {
+  const b = [];
+  if (!reg.negocio.nombre?.trim()) b.push({ campo: 'negocio.nombre', texto: 'Ponle nombre a tu negocio' });
+  if (!reg.productos.length) b.push({ campo: 'productos', texto: 'Agrega al menos un producto' });
+  if (!ejemplo && !contactoValido(reg.pedido)) {
+    const porTelefono = ['whatsapp', 'telefono'].includes(reg.pedido.canal);
+    b.push({ campo: 'pedido.contacto', texto: porTelefono ? 'Pon tu número completo (10 dígitos) para que te lleguen los pedidos' : 'Pon dónde te escriben para pedir' });
+  }
+  if (!ejemplo) {
+    // Sin días y horas no se sabe para cuándo es un pedido, y con la CLABE incompleta nadie puede pagar.
+    const h = completarHorario(reg.horario);
+    if (h.tipo === 'temporada' && !h.desde) b.push({ campo: 'horario.desde', texto: 'Elige qué día vendes' });
+    else if (h.tipo === 'temporada' && (h.hasta || h.desde) < ahoraEn(h.zonaHoraria).slice(0, 10)) b.push({ campo: 'horario.desde', texto: 'La fecha de tu venta ya pasó. Pon la siguiente' });
+    if (h.tipo !== 'temporada' && !h.dias?.length) b.push({ campo: 'horario.dias', texto: 'Elige qué días vendes' });
+    if (!h.abre || !h.cierra) b.push({ campo: h.abre ? 'horario.cierra' : 'horario.abre', texto: 'Pon de qué hora a qué hora vendes' });
+    if (reg.pedido.pagos?.includes('transferencia')) {
+      const t = reg.pedido.transferencia || {};
+      const n = soloDigitos(t.clabe).length;
+      if (!clabeValida(t.clabe)) b.push({ campo: 'pedido.transferencia.clabe', texto: !n ? 'Pon tu CLABE para que te transfieran' : n < 18 ? `A tu CLABE le faltan números: lleva ${n} de 18` : 'Revisa tu CLABE: algún número no coincide' });
+      else if (!t.titular?.trim()) b.push({ campo: 'pedido.transferencia.titular', texto: 'Pon a nombre de quién está tu cuenta' });
+    }
+  }
+  reg.productos.forEach((p, i) => {
+    if (!p.nombre?.trim()) b.push({ campo: `productos.${i}.nombre`, texto: `Ponle nombre al producto ${i + 1}` });
+    else if (!analizarProducto(p, reg.meta).precioVenta) b.push({ campo: `productos.${i}.precioManual`, texto: `Falta el precio de «${p.nombre}»` });
+  });
+  return b;
 }
 
 /** Texto legible de días y horario, igual para menú, cartel y anuncio. */
 export function textoCuando(reg) {
   const h = reg.horario;
   if (h.tipo === 'temporada') {
-    const partes = [h.fecha && `Para el ${h.fecha}`, h.horas, h.apartarHasta && `Aparta antes del ${h.apartarHasta}`];
+    const fecha = fechaTexto(h);
+    const partes = [fecha && `${/^\d+ al /.test(fecha) ? 'Del' : 'Para el'} ${fecha}`, horasTexto(h), apartarTexto(h) && `Aparta antes del ${apartarTexto(h)}`];
     return partes.filter(Boolean).join(' · ');
   }
   const d = h.dias;
@@ -182,7 +254,7 @@ export function textoCuando(reg) {
   if (d.length === 7) dias = 'Todos los días';
   else if (d.length === 1) dias = cap(d[0]);
   else if (d.length > 1) dias = cap(d.slice(0, -1).join(', ')) + ' y ' + d[d.length - 1];
-  return [dias, h.horas].filter(Boolean).join(' · ');
+  return [dias, horasTexto(h)].filter(Boolean).join(' · ');
 }
 
 export function textoEntrega(reg) {
@@ -227,7 +299,7 @@ export function menuPublico(reg) {
       precio: a.precioVenta,
       categoria: '',
       disponible: true,
-      opciones: [],
+      opciones: opcionesDe(p.opciones, a.precioVenta),
     });
   }
   return {
@@ -240,7 +312,7 @@ export function menuPublico(reg) {
       zona: reg.negocio.zona,
       cuando: textoCuando(reg),
       tipo: reg.horario.tipo,
-      horario: { ...reg.horario },
+      horario: completarHorario(reg.horario),
       entrega: textoEntrega(reg),
       recoger: reg.entrega.recoger,
       domicilio: reg.entrega.domicilio,
@@ -250,6 +322,7 @@ export function menuPublico(reg) {
       contacto: reg.pedido.contacto,
       anticipacion: reg.pedido.anticipacion,
       pagos: reg.pedido.pagos,
+      efectivo: reg.pedido.pagos.includes('efectivo') ? reg.pedido.efectivo || '' : '',
       productos,
       faq: reg.textos.faq,
       estilo: reg.cartel.estilo,
@@ -273,6 +346,12 @@ function lista(v, max, fn) {
   return (Array.isArray(v) ? v : []).slice(0, max).map(fn).filter(Boolean);
 }
 
+/** Los mismos campos de venta, ya validados. */
+function camposPublicos(h) {
+  const { abre, cierra, desde, hasta, diasAntes, horaPedidos, cierranAntes, zonaHoraria } = completarHorario(h);
+  return { abre, cierra, desde, hasta, diasAntes, horaPedidos, cierranAntes, zonaHoraria };
+}
+
 export function sanitizarMenu(raw) {
   const m = raw && typeof raw === 'object' ? raw : {};
   const productos = lista(m.productos, MAX_PRODUCTOS_MENU, (p, i) => {
@@ -288,10 +367,7 @@ export function sanitizarMenu(raw) {
       precio,
       categoria: texto(p?.categoria, 40),
       disponible: p?.disponible !== false,
-      opciones: lista(p?.opciones, 10, (o) => {
-        const n = texto(o?.nombre, 40);
-        return n ? { nombre: n, precioExtra: numero(o?.precioExtra, { max: 5000 }) ?? 0 } : null;
-      }),
+      opciones: opcionesDe(p?.opciones, precio),
     };
   });
   const h = m.horario || {};
@@ -310,6 +386,7 @@ export function sanitizarMenu(raw) {
       horas: texto(h.horas, 60),
       fecha: texto(h.fecha, 60),
       apartarHasta: texto(h.apartarHasta, 60),
+      ...camposPublicos(h),
     },
     entrega: texto(m.entrega, 120),
     recoger: m.recoger !== false,
@@ -319,7 +396,8 @@ export function sanitizarMenu(raw) {
     canal: CANALES.includes(m.canal) ? m.canal : 'whatsapp',
     contacto: texto(m.contacto, 60),
     anticipacion: texto(m.anticipacion, 80),
-    pagos: lista(m.pagos, 3, (x) => (PAGOS.includes(x) ? x : null)),
+    pagos: lista(m.pagos, 3, (x) => (PAGOS_LEIBLES.includes(x) ? x : null)),
+    efectivo: EFECTIVO.includes(m.efectivo) ? m.efectivo : '',
     productos,
     faq: lista(m.faq, 5, (q) => (q?.p && q?.r ? { p: texto(q.p, 90), r: texto(q.r, 200) } : null)),
     estilo: ESTILOS_CARTEL.includes(m.estilo) ? m.estilo : 'calido',
@@ -362,7 +440,9 @@ export function specCartel(menu, cartel = {}) {
     nombre: menu.nombre,
     lema: menu.lema,
     zona: menu.zona,
-    lineas: menu.productos.map((p) => ({ emoji: p.emoji, nombre: p.nombre, precio: p.precio, unidad: p.unidad })),
+    // En el cartel caben 3; los demás se anuncian como «y N más».
+    lineas: menu.productos.slice(0, 3).map((p) => ({ emoji: p.emoji, nombre: p.nombre, precio: p.precio, unidad: p.unidad })),
+    mas: Math.max(0, menu.productos.length - 3),
     cuando: menu.cuando,
     entrega: menu.entrega,
     contacto: menu.contacto,
@@ -380,9 +460,9 @@ export function textoCompartir(menu, textos = {}, enlace = '') {
   l.push(`*${menu.nombre}*${menu.lema ? ' — ' + menu.lema : ''}`);
   if (textos.anuncio) l.push(textos.anuncio);
   l.push('');
-  for (const p of menu.productos) l.push(`${p.emoji || '•'} ${p.nombre} — ${precioTexto(p.precio)}${p.unidad && p.unidad !== 'pieza' ? ' el ' + p.unidad : ''}`);
+  for (const p of menu.productos) l.push(`${p.emoji || '•'} ${p.nombre} — ${precioTexto(p.precio)}${p.unidad && p.unidad !== 'pieza' ? ' el ' + p.unidad : ''}${p.opciones?.length ? ` (${p.opciones.map((o) => o.nombre + (o.precioExtra ? ' $' + (p.precio + o.precioExtra) : '')).join(', ')})` : ''}`);
   l.push('');
-  if (menu.cuando) l.push(`📅 ${menu.cuando}`);
+  if (menu.cuando) l.push(`🗓️ ${menu.cuando}`);
   if (menu.entrega) l.push(`🛍️ ${menu.entrega}`);
   if (menu.contacto) l.push(`📲 Pide por ${NOMBRE_CANAL[menu.canal] || 'mensaje'}: ${menu.contacto}`);
   if (menu.pagos?.length) l.push(`💵 Pago: ${menu.pagos.join(' o ')}`);
