@@ -307,7 +307,7 @@ function crearHerramientas(estado) {
       if (!t || t.length > 32) errores.push('titular obligatorio y de máximo 32 caracteres');
       if (RE_DINERO.test(t)) errores.push('titular sin precios');
       if (errores.length) return { ok: false, errores };
-      estado.registro.cartel = { estilo, titular: t };
+      estado.registro.cartel = { ...estado.registro.cartel, estilo, titular: t };
       estado.cartel = specCartel(estado.menu, estado.registro.cartel);
       return { ok: true, estilo, titular: t, lineas: estado.cartel.lineas.length, cuando: estado.cartel.cuando };
     },

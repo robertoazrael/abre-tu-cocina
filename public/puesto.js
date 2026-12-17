@@ -3,7 +3,7 @@
 // Los botones usan data-pt="accion" para no mezclarse con los data-a de app.js.
 
 import { mxn } from './lib/costos.js';
-import { hora12, fechaLarga, momento } from './lib/ventas.js';
+import { hora12, fechaLarga, momento, ahoraEn, porTanda, proximasTandas, tandaVigente, etapaDe, completarHorario } from './lib/ventas.js';
 
 const CADA_MS = 8000;
 const h = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -102,6 +102,18 @@ function grupos() {
   return [...g.entries()].sort(([a], [b]) => (a < b ? -1 : 1));
 }
 
+/** En qué etapa va su venta: pedidos, preparar o entregar. */
+function etapas() {
+  const h0 = completarHorario(C.menu.horario);
+  if (!porTanda(h0)) return '';
+  const ahora = ahoraEn(h0.zonaHoraria);
+  const l = proximasTandas(h0, ahora).map((t) => ({ t, e: etapaDe(t, ahora) }));
+  const ver = l.filter((x, i) => !i || x.e !== 'antes');
+  if (!ver.length) return '<div class="tarjeta suave"><b>Tu venta terminó.</b> Pon la siguiente fecha en «Editar datos».</div>';
+  return ver.map(({ t, e }) => `<div class="pt-etapa"><div class="pt-linea">${[['pedidos', '🛒', 'Pedidos'], ['preparar', '🍳', 'Preparar'], ['entregar', '🛍️', 'Entregar']].map(([k, i, n]) => `<span ${k === e ? 'aria-current="step"' : ''}>${i}<small>${n}</small></span>`).join('')}</div>
+    <b>${{ antes: `Abren el ${h(momento(t.pedidosAbren))}`, pedidos: `Cierran el ${h(momento(t.pedidosCierran))}`, preparar: `Entregas el ${h(fechaLarga(t.desde))}`, entregar: 'Toca entregar' }[e]}</b></div>`).join('');
+}
+
 function pintar() {
   if (!enPantalla()) return;
   pendiente = false;
@@ -120,8 +132,9 @@ function pintar() {
   document.getElementById('puesto').innerHTML = `
     <h2 style="margin-top:12px">Mis pedidos</h2>
     <div class="error-caja" id="pt-conexion" hidden>Sin internet. Esto es lo último que alcanzamos a traer.</div>
-    <div class="pt-abierto ${P.pausado ? 'pausa' : ''}"><div><b>${P.pausado ? '⏸️ En pausa' : '🟢 Recibiendo pedidos'}</b><span>${P.pausado ? 'Tus clientes ven tu menú, pero no pueden pedir.' : 'Te llegan aquí solos.'}</span></div>
+    <div class="pt-abierto ${P.pausado ? 'pausa' : ''}"><div><b>${P.pausado ? '⏸️ En pausa' : '🟢 Encendido'}</b><span>${P.pausado ? 'Tus clientes ven tu menú, pero no pueden pedir.' : 'Te llegan aquí solos.'}</span></div>
       <button class="btn sec chico" data-pt="pausa">${P.pausado ? 'Volver a recibir' : 'Pausar'}</button></div>
+    ${etapas()}
     ${!X.cobro && C.menu.pagos?.includes('transferencia') ? '<div class="error-caja"><b>Tus clientes no pueden transferirte.</b> Tu CLABE está incompleta, así que no les llega.<br><button class="btn-txt" data-pt="cobro">Completar mi CLABE →</button></div>' : ''}
     ${avisosHtml()}
     ${ajustesHtml()}
@@ -341,7 +354,7 @@ function ventanaAnotar() {
      <label class="campo" style="margin-top:12px"><span>¿Quién pide?</span><input type="text" id="pt-nombre" maxlength="50"></label>
      <label class="campo"><span>Su WhatsApp (opcional)</span><input type="tel" inputmode="tel" id="pt-tel" maxlength="20"></label>
      ${domicilio ? '<label class="campo"><span>Dirección, si es a domicilio</span><input type="text" id="pt-dir" maxlength="120" placeholder="Vacío si pasa a recoger"></label>' : ''}
-     <div class="fila"><label class="campo"><span>¿Para qué día?</span><input type="date" id="pt-dia" value="${(C.menu.tipo === 'temporada' && C.menu.horario?.desde) || dentroDe(0)}" min="${dentroDe(-1)}"></label><label class="campo"><span>¿A qué hora?</span><input type="time" id="pt-hora"></label></div>
+     <div class="fila"><label class="campo"><span>¿Para qué día?</span><input type="date" id="pt-dia" value="${(C.menu.tipo === 'temporada' && tandaVigente(C.menu.horario, ahoraEn(C.menu.horario.zonaHoraria)).desde) || dentroDe(0)}" min="${dentroDe(-1)}"></label><label class="campo"><span>¿A qué hora?</span><input type="time" id="pt-hora"></label></div>
      ${C.menu.pagos?.length > 1 ? `<label class="campo"><span>¿Cómo paga?</span><select id="pt-pago">${C.menu.pagos.map((x) => `<option value="${h(x)}">${h(x[0].toUpperCase() + x.slice(1))}</option>`).join('')}</select></label>` : ''}
      <p class="falta-pt" id="pt-err" role="alert"></p>
      <button type="button" class="btn prim ancho grande" id="pt-guardar" style="margin-bottom:8px">Guardar · $0</button>`,

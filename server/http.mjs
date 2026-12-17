@@ -20,6 +20,9 @@
 //   POST /m/<nombre>/pedido/<id>/comprobante  ya transferí (foto o mensaje) · …/aviso  avisarme en mi celular
 //   GET  /api/comprobante?cocina=&id=  foto del comprobante (solo su dueña)
 //   GET  /m/<nombre>/estado     ¿hay pausa?, ¿qué se acabó?, ¿para qué días y horas se puede pedir?
+//   POST /api/foto              foto de un producto o logo (solo su dueña) · GET /api/foto/<id>
+//   POST /api/permisos          dar o quitar permiso a un asistente para una cocina
+//   *    /api/v1/…              lo que usa el asistente con su llave (server/asistentes.mjs)
 //   GET  /api/resumen           cifras anónimas: registros, cocinas, menús y qué venden (sin contactos)
 //   GET  /api/prospectos?clave= CSV de prospectos para el dueño del proyecto (CLAVE_ADMIN)
 //   GET  /m/<nombre>            menú publicado (HTML)
@@ -36,6 +39,9 @@ import {
 import { pedirCodigo, entrarConCodigo, entrarConEnlace, registrarConPase, pedirCambioCorreo, confirmarCambioCorreo, pedirAyuda, cambiarPorSoporte, quitarCambio } from './acceso.mjs';
 import { misCocinas, guardarCocina, publicarCocina, cambiarContacto } from './cocinas.mjs';
 import { recibirPedido, recibirComprobante, avisarmeDe, verComprobante, verPedido, estadoPuesto, recibePedidos, pendientesPorCocina, verPuesto, accionPuesto } from './pedidos.mjs';
+import { menuAlDia } from '../public/lib/esquema.js';
+import { subirFoto, verFoto, baseFotos } from './fotos.mjs';
+import { permisos, permisoDe, atenderAsistente, especificacion } from './asistentes.mjs';
 import { llavePublica } from './avisos.mjs';
 import { publicar, obtenerFicha, htmlMenu, huellaDispositivo, resumen } from './menus.mjs';
 
@@ -63,6 +69,8 @@ const comprobantesPorIp = new Map();
 const guardadosPorCuenta = new Map();
 const pedidosPorIp = new Map();
 const pedidosPorMenu = new Map();
+const fotosPorCuenta = new Map();
+const porAsistente = new Map();
 
 function esAdmin(dada) {
   const clave = process.env.CLAVE_ADMIN;
@@ -118,14 +126,14 @@ export async function manejar(req, { ip = 'local', plantilla, sitio } = {}) {
     const m = ruta.match(/^\/m\/([a-z0-9-]{1,60})(\/menu\.json)?$/);
     if (m && req.method === 'GET') {
       const ficha = await obtenerFicha(m[1]);
-      const menu = ficha?.menu;
+      const menu = menuAlDia(ficha?.menu);
       if (m[2]) {
         if (!menu) return json(404, { error: 'Menú no encontrado' }, { 'access-control-allow-origin': '*' });
         return json(200, menu, { 'access-control-allow-origin': '*', 'cache-control': 'public, max-age=60' });
       }
       if (!menu) return new Response('<!doctype html><meta charset="utf-8"><title>Menú no encontrado</title><p style="font:18px system-ui;padding:30px">Este menú no existe o cambió de nombre. Pide el enlace nuevo a la cocina.</p>', { status: 404, headers: { 'content-type': 'text/html; charset=utf-8' } });
       const base = plantilla ? await plantilla() : await (await fetch(new URL('/menu.html', url))).text();
-      return new Response(htmlMenu(base, menu, url.origin, { pedidos: recibePedidos(ficha) }), { status: 200, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'public, max-age=60' } });
+      return new Response(htmlMenu(base, menu, url.origin, { pedidos: recibePedidos(ficha), fotos: baseFotos() }), { status: 200, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'public, max-age=60' } });
     }
 
     // ---------- Pedidos del cliente ----------
@@ -148,6 +156,30 @@ export async function manejar(req, { ip = 'local', plantilla, sitio } = {}) {
     }
 
     const token = req.headers.get('x-sesion');
+
+    // ---------- Fotos ----------
+    const ft = ruta.match(/^\/api\/foto\/([a-f0-9-]{29})(?:\.jpg)?$/);
+    if (ft && req.method === 'GET') {
+      const foto = await verFoto(ft[1]);
+      return foto ? new Response(foto, { headers: { 'content-type': 'image/jpeg', 'cache-control': 'public, max-age=31536000, immutable', 'x-content-type-options': 'nosniff' } }) : json(404, { error: 'No encontramos esa foto.' });
+    }
+    if (ruta === '/api/foto' || ruta === '/api/permisos') {
+      const s = await sesion(token);
+      if (!s) return json(401, { error: 'Entra de nuevo con tu correo.', registro: true });
+      if (req.method !== 'POST') return json(405, { error: 'Método no permitido' });
+      if (ruta === '/api/permisos') return json(200, await permisos(s, (await leerJSON(req)) || {}));
+      if (!limitar(s.clave, fotosPorCuenta, 60)) return json(429, { error: 'Van muchas fotos seguidas. Espera unos minutos.' });
+      return json(200, await subirFoto(s, (await leerJSON(req, MAX_FOTO_BYTES)) || {}));
+    }
+
+    // ---------- Asistentes ----------
+    if (ruta.startsWith('/api/v1')) {
+      if (ruta === '/api/v1/openapi.json' && req.method === 'GET') return json(200, especificacion(direccionPropia(url, sitio) || url.origin), { 'access-control-allow-origin': '*' });
+      if (!limitar(ip, porAsistente, 200)) return json(429, { error: 'Demasiadas solicitudes. Espera unos minutos.' });
+      const a = await permisoDe(req.headers.get('authorization'));
+      if (!a) return json(401, { error: 'Llave no válida o cancelada.' });
+      return json(200, await atenderAsistente(a, req.method, ruta.slice(7), req.method === 'POST' ? await leerJSON(req) : null));
+    }
 
     // ---------- Panel de pedidos ----------
     if (ruta === '/api/avisos' && req.method === 'GET') return json(200, { llave: await llavePublica() });

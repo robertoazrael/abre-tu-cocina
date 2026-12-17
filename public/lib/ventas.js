@@ -12,6 +12,7 @@ export const AVISO_DIAS = 7; // un pedido adelantado se acepta en espera solo si
 export const ANTES_NORMAL = { semanal: 6, temporada: 15 };
 
 export const esFecha = (v) => /^\d{4}-\d{2}-\d{2}$/.test(v || '') && new Date(`${v}T12:00:00Z`).toISOString().slice(0, 10) === v;
+export const esMomento = (v) => esFecha((v || '').slice(0, 10)) && esHora((v || '').slice(11)) && v[10] === 'T';
 export const esHora = (v) => /^([01]\d|2[0-3]):[0-5]\d$/.test(v || '');
 const dosD = (n) => String(n).padStart(2, '0');
 export function sumarDias(dia, n) {
@@ -63,6 +64,7 @@ export function fechaTexto(h) {
 }
 export function apartarTexto(h) {
   if (h.tipo !== 'temporada') return '';
+  if (porTanda(h)) return fechaCorta(h.pedidosCierran.slice(0, 10));
   if (!esFecha(h.desde) || typeof h.cierranAntes !== 'number') return h.apartarHasta || '';
   return h.cierranAntes > 0 ? fechaCorta(sumarDias(h.desde, -h.cierranAntes)) : '';
 }
@@ -118,8 +120,68 @@ export function completarHorario(h = {}, hoy = ahoraEn(h.zonaHoraria).slice(0, 1
   }
   // Si hay que apartar 20 días antes, los pedidos no pueden abrir 15 días antes.
   s.diasAntes = Math.max(s.diasAntes, s.cierranAntes);
+  // Tanda: cuándo abren y cierran los pedidos, con fecha y hora. Vacíos en las cocinas de antes.
+  for (const k of ['pedidosAbren', 'pedidosCierran']) s[k] = temporada && esMomento(h[k]) ? h[k] : '';
+  s.repite = temporada && CADA[h.repite] ? h.repite : '';
+  const otro = esHora(h.domAbre) && esHora(h.domCierra) && h.domAbre < h.domCierra;
+  Object.assign(s, { domAbre: otro ? h.domAbre : '', domCierra: otro ? h.domCierra : '' });
   s.apartarHasta = apartarTexto(s);
   return s;
+}
+
+// ---------------- Tandas ----------------
+// Una tanda: pedidos (pedidosAbren → pedidosCierran), preparación, y entrega (desde → hasta, de abre a cierra).
+// Se guarda la primera; si se repite, las demás se calculan. Así nadie tiene que volver a poner fechas.
+export const CADA = { semana: 'Cada semana', quincena: 'Cada 15 días', mes: 'Cada mes' };
+const PASO = { semana: 7, quincena: 14 }; // 14: cae siempre en el mismo día de la semana
+/** ¿Tiene su propio periodo de pedidos? */
+export const porTanda = (h) => h.tipo === 'temporada' && esFecha(h.desde) && esMomento(h.pedidosAbren) && esMomento(h.pedidosCierran);
+
+/** Todas las fechas de la tanda se recorren igual, para que la preparación dure siempre lo mismo. */
+export function moverTanda(h, dias) {
+  const m = (v) => (v ? sumarDias(v.slice(0, 10), dias) + v.slice(10) : '');
+  return { ...h, desde: m(h.desde), hasta: m(h.hasta), pedidosAbren: m(h.pedidosAbren), pedidosCierran: m(h.pedidosCierran) };
+}
+function diasHasta(h, k) {
+  if (h.repite !== 'mes') return k * PASO[h.repite];
+  const [a, m, d] = h.desde.split('-').map(Number);
+  const n = new Date(Date.UTC(a, m - 1 + k, 1, 12));
+  const ultimo = new Date(Date.UTC(a, m + k, 0, 12)).getUTCDate(); // el 31 cae en 30 o 28 si el mes es corto
+  return entre(h.desde, `${n.toISOString().slice(0, 8)}${dosD(Math.min(d, ultimo))}`);
+}
+const finDe = (h) => {
+  const dia = h.hasta || h.desde;
+  return `${h.abre && h.cierra && h.cierra <= h.abre ? sumarDias(dia, 1) : dia}T${[h.cierra, h.domCierra].filter(Boolean).sort().pop() || '23:59'}`;
+};
+/** Las próximas tandas que no han terminado de entregarse (hasta 3). */
+export function proximasTandas(h, ahora) {
+  if (h.tipo !== 'temporada' || !esFecha(h.desde)) return [];
+  const viva = (x) => finDe(x) > ahora;
+  if (!h.repite) return viva(h) ? [h] : [];
+  const pasaron = Math.max(0, entre(h.desde, ahora.slice(0, 10)));
+  const l = [];
+  for (let k = Math.max(0, Math.floor(pasaron / (PASO[h.repite] || 31)) - 5); l.length < 3; k++) {
+    const x = moverTanda(h, diasHasta(h, k));
+    if (viva(x)) l.push(x);
+  }
+  return l;
+}
+/** El horario con las fechas de la tanda que toca. */
+export const tandaVigente = (h, ahora) => proximasTandas(h, ahora)[0] || h;
+/** antes · pedidos · preparar · entregar */
+export function etapaDe(h, ahora) {
+  const v = ventanaPedidos(h, h.desde);
+  if (ahora < v.abre) return 'antes';
+  if (ahora < v.cierra) return 'pedidos';
+  return ahora < `${h.desde}T${[h.abre, h.domAbre].filter(Boolean).sort()[0] || '00:00'}` ? 'preparar' : 'entregar';
+}
+/** Qué impide usar estas fechas, o null. */
+export function errorTanda(h) {
+  if (!porTanda(h)) return null;
+  if (h.pedidosCierran <= h.pedidosAbren) return { campo: 'horario.pedidosCierran', texto: 'Los pedidos deben cerrar después de que abren' };
+  if (h.pedidosCierran > finDe(h)) return { campo: 'horario.pedidosCierran', texto: 'Cierra los pedidos antes de tu entrega' };
+  if (PASO[h.repite] && entre(h.desde, h.hasta || h.desde) >= PASO[h.repite]) return { campo: 'horario.hasta', texto: 'Tu entrega dura más que el tiempo entre una venta y otra' };
+  return null;
 }
 
 // ---------------- ¿Se puede pedir? ----------------
@@ -128,6 +190,7 @@ const deMinutos = (m) => new Date(m * 6e4).toISOString().slice(0, 16);
 
 /** Cuándo abren y cierran los pedidos para un día de venta. */
 export function ventanaPedidos(h, dia) {
+  if (porTanda(h)) return { abre: h.pedidosAbren, cierra: h.pedidosCierran };
   const deNoche = h.abre && h.cierra && h.cierra <= h.abre; // vende de 6 pm a 1 am
   return {
     abre: `${sumarDias(dia, -h.diasAntes)}T${h.diasAntes === 0 && h.abre && h.horaPedidos > h.abre ? h.abre : h.horaPedidos}`,
@@ -136,10 +199,10 @@ export function ventanaPedidos(h, dia) {
 }
 
 /** Horas para recoger o recibir, cada 30 minutos, quitando las que ya pasaron. */
-function horasDe(h, dia, ahora) {
-  if (!h.abre || !h.cierra) return [];
-  const ini = minutos(`${dia}T${h.abre}`);
-  let fin = minutos(`${dia}T${h.cierra}`);
+function horasDe(abre, cierra, dia, ahora) {
+  if (!abre || !cierra) return [];
+  const ini = minutos(`${dia}T${abre}`);
+  let fin = minutos(`${dia}T${cierra}`);
   if (fin <= ini) fin += 1440;
   const l = [];
   for (let m = ini; m <= fin; m += 30) if (m > minutos(ahora)) l.push(deMinutos(m).slice(11));
@@ -156,17 +219,21 @@ export function diasParaPedir(horario, ahora) {
   const h = completarHorario(horario, ahora.slice(0, 10));
   const hoy = ahora.slice(0, 10);
   if (h.tipo === 'temporada' && !h.desde) return { dias: [{ dia: '', abierto: true, abre: '', horas: [] }], siguiente: null };
-  const posibles = [];
-  if (h.tipo === 'temporada') for (let d = h.desde; d <= (h.hasta || h.desde); d = sumarDias(d, 1)) posibles.push(d);
+  const posibles = []; // [día, horario con las fechas de esa tanda]
+  const tandas = proximasTandas(h, ahora);
+  if (h.tipo === 'temporada') for (const t of tandas) for (let d = t.desde; d <= (t.hasta || t.desde); d = sumarDias(d, 1)) posibles.push([d, t]);
   else for (let i = -1; i < 75; i++) {
     const d = sumarDias(hoy, i);
-    if (!h.dias?.length || h.dias.includes(SEMANA[new Date(`${d}T12:00:00Z`).getUTCDay()])) posibles.push(d);
+    if (!h.dias?.length || h.dias.includes(SEMANA[new Date(`${d}T12:00:00Z`).getUTCDay()])) posibles.push([d, h]);
   }
-  const vivos = posibles.map((dia) => ({ dia, ...ventanaPedidos(h, dia), horas: horasDe(h, dia, ahora) })).filter((x) => x.cierra > ahora && (x.horas.length || !h.abre || !h.cierra));
-  const ver = ({ dia, abre, horas }) => ({ dia, abre, horas, abierto: abre <= ahora });
+  const conHoras = (dia, t) => ({ dia, ...ventanaPedidos(t, dia), horas: horasDe(h.abre, h.cierra, dia, ahora), ...(h.domAbre ? { horasDomicilio: horasDe(h.domAbre, h.domCierra, dia, ahora) } : {}) });
+  const vivos = posibles.map(([dia, t]) => conHoras(dia, t)).filter((x) => x.cierra > ahora && (x.horas.length || x.horasDomicilio?.length || !h.abre || !h.cierra));
+  const tanda = porTanda(h);
+  const ver = ({ dia, abre, cierra, horas, horasDomicilio }) => ({ dia, abre, horas, abierto: abre <= ahora, ...(horasDomicilio ? { horasDomicilio } : {}), ...(tanda ? { cierra } : {}) });
   const abiertos = vivos.filter((x) => x.abre <= ahora).slice(0, 10);
   if (abiertos.length) return { dias: abiertos.map(ver), siguiente: null };
   const sig = vivos[0];
-  if (!sig) return { dias: [], siguiente: null };
-  return entre(hoy, sig.abre.slice(0, 10)) <= AVISO_DIAS ? { dias: [ver(sig)], siguiente: null } : { dias: [], siguiente: { dia: sig.dia, abre: sig.abre } };
+  if (!sig) return { dias: [], siguiente: null, ...(tanda && tandas.length ? { entrega: tandas[0].desde } : {}) };
+  // Con periodo de pedidos no se guardan pedidos adelantados: ella dijo cuándo empieza.
+  return !tanda && entre(hoy, sig.abre.slice(0, 10)) <= AVISO_DIAS ? { dias: [ver(sig)], siguiente: null } : { dias: [], siguiente: { dia: sig.dia, abre: sig.abre } };
 }

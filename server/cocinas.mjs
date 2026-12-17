@@ -7,6 +7,7 @@
 
 import { normalizarRegistro, menuPublico, bloqueosPublicar } from '../public/lib/esquema.js';
 import { leer, leerConMarca, crear, reemplazar } from './almacen.mjs';
+import { limpiarFotos } from './fotos.mjs';
 import { anotarCocina } from './prospectos.mjs';
 import { publicar, esDeQuien } from './menus.mjs';
 
@@ -47,6 +48,7 @@ export async function guardarCocina(s, { id, registro, version = 0, slug }, disp
       if (!(await reemplazar('cocinas', id, cocina, marca))) return { ok: false, conflicto: true, cocina: paraElla(await leer('cocinas', id)) };
     }
   }
+  if (previa && cocina !== previa) await limpiarFotos(id, previa.registro, limpio);
   // Si ya tenía enlace, el menú se pone al día. Si le falta algo (borró su número, por ejemplo),
   // se queda el último menú bueno y se le avisa.
   let pendientes = [];

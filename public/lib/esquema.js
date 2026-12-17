@@ -3,7 +3,8 @@
 
 import { analizarProducto, esNumero } from './costos.js';
 import { soloDigitos, clabeValida, bancoDeClabe } from './clabe.js';
-import { completarHorario, horasTexto, fechaTexto, apartarTexto, ahoraEn } from './ventas.js';
+import { esColor, legible, mezclar } from './color.js';
+import { completarHorario, horasTexto, fechaTexto, apartarTexto, ahoraEn, porTanda, tandaVigente, errorTanda, fechaCorta, CADA } from './ventas.js';
 
 export const DIAS = ['lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado', 'domingo'];
 export const CANALES = ['whatsapp', 'instagram', 'facebook', 'telefono', 'otro'];
@@ -12,6 +13,10 @@ export const PAGOS = ['efectivo', 'transferencia'];
 const PAGOS_LEIBLES = [...PAGOS, 'tarjeta'];
 export const EFECTIVO = ['', 'cambio', 'exacto']; // sin decir · llevo cambio · trae el pago exacto
 export const ESTILOS_CARTEL = ['calido', 'fresco', 'noche'];
+export const DESTACADOS = { oferta: ['🏷️', 'Oferta'], dia: ['⭐', 'Producto del día'], temporada: ['🍂', 'De temporada'], nuevo: ['✨', 'Nuevo'] };
+const foto = (v) => (/^[a-f0-9]{12}-[a-f0-9]{16}$/.test(v || '') ? v : ''); // ver server/fotos.mjs
+const color = (v) => (esColor(v) ? v.toLowerCase() : '');
+const destacado = (v) => (Object.hasOwn(DESTACADOS, v || '') ? v : '');
 export const MAX_PRODUCTOS = 30;
 export const MAX_OPCIONES = 20; // «¿De qué hay?»: una torta con muchos rellenos es UN producto con opciones
 export const MAX_INGREDIENTES = 12;
@@ -48,15 +53,15 @@ function normalizarDia(d) {
 
 export function registroVacio() {
   return {
-    negocio: { nombre: '', lema: '', zona: '' },
+    negocio: { nombre: '', lema: '', zona: '', logo: '' },
     // abre/cierra: hora de venta · desde/hasta: fechas de temporada · los pedidos abren `diasAntes` a las `horaPedidos` (ventas.js)
-    horario: { tipo: 'semanal', dias: [], horas: '', fecha: '', apartarHasta: '', abre: '', cierra: '', desde: '', hasta: '', diasAntes: null, horaPedidos: '08:00', cierranAntes: null, zonaHoraria: '' },
+    horario: { tipo: 'semanal', dias: [], horas: '', fecha: '', apartarHasta: '', abre: '', cierra: '', desde: '', hasta: '', diasAntes: null, horaPedidos: '08:00', cierranAntes: null, zonaHoraria: '', pedidosAbren: '', pedidosCierran: '', repite: '', domAbre: '', domCierra: '' },
     entrega: { recoger: true, domicilio: false, costoEnvio: null, notaEntrega: '' },
     pedido: { canal: 'whatsapp', contacto: '', anticipacion: '', pagos: ['efectivo'], efectivo: '', transferencia: { clabe: '', banco: '', titular: '' } },
     productos: [],
     meta: { modo: 'margen', porcentaje: 40 },
     textos: { anuncio: '', cierre: '', faq: [] },
-    cartel: { estilo: 'calido', titular: '' },
+    cartel: { estilo: 'calido', titular: '', color: '' },
   };
 }
 
@@ -72,6 +77,9 @@ export function productoVacio(i = 0) {
     empaque: null,
     otrosCostos: null,
     precioManual: null,
+    foto: '',
+    destacado: '',
+    precioAntes: null, // solo en oferta
     opciones: [],
   };
 }
@@ -92,7 +100,7 @@ function soloEmoji(v) {
   return m ? m[0] : '';
 }
 
-const camposVenta = (h) => ({ abre: h.abre, cierra: h.cierra, desde: h.desde, hasta: h.hasta, diasAntes: h.diasAntes, horaPedidos: h.horaPedidos, cierranAntes: h.cierranAntes, zonaHoraria: h.zonaHoraria });
+const camposVenta = (h) => ({ abre: h.abre, cierra: h.cierra, desde: h.desde, hasta: h.hasta, diasAntes: h.diasAntes, horaPedidos: h.horaPedidos, cierranAntes: h.cierranAntes, zonaHoraria: h.zonaHoraria, pedidosAbren: h.pedidosAbren, pedidosCierran: h.pedidosCierran, repite: h.repite, domAbre: h.domAbre, domCierra: h.domCierra });
 
 /** Devuelve { registro, errores } — errores describe lo que se descartó o corrigió. */
 export function normalizarRegistro(raw) {
@@ -103,6 +111,7 @@ export function normalizarRegistro(raw) {
   base.negocio.nombre = texto(r.negocio?.nombre, 50);
   base.negocio.lema = texto(r.negocio?.lema, 80);
   base.negocio.zona = texto(r.negocio?.zona, 60);
+  base.negocio.logo = foto(r.negocio?.logo);
 
   const h = r.horario || {};
   base.horario.tipo = h.tipo === 'temporada' ? 'temporada' : 'semanal';
@@ -155,6 +164,9 @@ export function normalizarRegistro(raw) {
       empaque: numero(x?.empaque, { max: 1000 }),
       otrosCostos: numero(x?.otrosCostos, { max: 20000 }),
       precioManual: numero(x?.precioManual, { min: 1, max: 20000 }),
+      foto: foto(x?.foto),
+      destacado: destacado(x?.destacado),
+      precioAntes: numero(x?.precioAntes, { min: 1, max: 20000 }),
       opciones: opcionesDe(x?.opciones),
     };
   });
@@ -178,6 +190,7 @@ export function normalizarRegistro(raw) {
   const c = r.cartel || {};
   base.cartel.estilo = ESTILOS_CARTEL.includes(c.estilo) ? c.estilo : 'calido';
   base.cartel.titular = texto(c.titular, 40);
+  base.cartel.color = color(c.color);
 
   return { registro: base, errores };
 }
@@ -224,7 +237,9 @@ export function bloqueosPublicar(reg, { ejemplo = false } = {}) {
     // Sin días y horas no se sabe para cuándo es un pedido, y con la CLABE incompleta nadie puede pagar.
     const h = completarHorario(reg.horario);
     if (h.tipo === 'temporada' && !h.desde) b.push({ campo: 'horario.desde', texto: 'Elige qué día vendes' });
-    else if (h.tipo === 'temporada' && (h.hasta || h.desde) < ahoraEn(h.zonaHoraria).slice(0, 10)) b.push({ campo: 'horario.desde', texto: 'La fecha de tu venta ya pasó. Pon la siguiente' });
+    else if (h.tipo === 'temporada' && !h.repite && (h.hasta || h.desde) < ahoraEn(h.zonaHoraria).slice(0, 10)) b.push({ campo: 'horario.desde', texto: 'La fecha de tu venta ya pasó. Pon la siguiente' });
+    const mal = errorTanda(h);
+    if (mal) b.push(mal);
     if (h.tipo !== 'temporada' && !h.dias?.length) b.push({ campo: 'horario.dias', texto: 'Elige qué días vendes' });
     if (!h.abre || !h.cierra) b.push({ campo: h.abre ? 'horario.cierra' : 'horario.abre', texto: 'Pon de qué hora a qué hora vendes' });
     if (reg.pedido.pagos?.includes('transferencia')) {
@@ -241,9 +256,22 @@ export function bloqueosPublicar(reg, { ejemplo = false } = {}) {
   return b;
 }
 
+/** El menú guardado, con las fechas de la tanda que toca hoy. */
+export const menuAlDia = (menu) => (menu?.horario?.repite ? { ...menu, horario: tandaVigente(menu.horario, ahoraEn(menu.horario.zonaHoraria)), cuando: textoHorario(menu.horario) } : menu);
+
 /** Texto legible de días y horario, igual para menú, cartel y anuncio. */
-export function textoCuando(reg) {
-  const h = reg.horario;
+export const textoCuando = (reg) => textoHorario(reg.horario);
+
+/** Si se repite, dice las fechas de la tanda que toca: por eso el servidor lo vuelve a escribir al abrir el menú. */
+export function textoHorario(h0, ahora = ahoraEn(h0.zonaHoraria)) {
+  const h = tandaVigente(h0, ahora);
+  if (porTanda(h)) {
+    const ini = fechaCorta(h.pedidosAbren.slice(0, 10));
+    const fin = fechaCorta(h.pedidosCierran.slice(0, 10));
+    const pide = ini === fin ? `Pide el ${fin}` : `Pide del ${ini.slice(-6) === fin.slice(-6) ? Number(h.pedidosAbren.slice(8, 10)) : ini} al ${fin}`;
+    const dia = fechaTexto(h);
+    return [pide, `Entrega ${/^\d+( de [a-z]+)? al /.test(dia) ? 'del ' : /^\d/.test(dia) ? 'el ' : ''}${dia}`, horasTexto(h), CADA[h.repite]].filter(Boolean).join(' · ');
+  }
   if (h.tipo === 'temporada') {
     const fecha = fechaTexto(h);
     const partes = [fecha && `${/^\d+ al /.test(fecha) ? 'Del' : 'Para el'} ${fecha}`, horasTexto(h), apartarTexto(h) && `Aparta antes del ${apartarTexto(h)}`];
@@ -277,6 +305,17 @@ function cap(s) {
   return s ? s[0].toUpperCase() + s.slice(1) : s;
 }
 
+/** Foto y destacado, solo si los tiene. El precio de antes se muestra nada más si de verdad bajó. */
+function extras(p, precio) {
+  const antes = destacado(p?.destacado) === 'oferta' ? numero(p.precioAntes, { max: 50000 }) : null;
+  return { ...(foto(p?.foto) ? { foto: p.foto } : {}), ...(destacado(p?.destacado) ? { destacado: p.destacado } : {}), ...(antes > precio ? { precioAntes: antes } : {}) };
+}
+/** Logo y color del negocio, ya ajustado para que se lea. */
+function marca(logo, c) {
+  const a = legible(color(c));
+  return { ...(foto(logo) ? { logo } : {}), ...(a ? { color: a, colorSuave: mezclar(a, '#ffffff', 0.86) } : {}) };
+}
+
 /**
  * Menú PÚBLICO: solo lo que el cliente debe ver. Sin costos, sin ingredientes con precio,
  * sin margen, sin domicilio. Productos sin precio de venta no se publican.
@@ -300,8 +339,10 @@ export function menuPublico(reg) {
       categoria: '',
       disponible: true,
       opciones: opcionesDe(p.opciones, a.precioVenta),
+      ...extras(p, a.precioVenta),
     });
   }
+  productos.sort((a, b) => Boolean(b.destacado) - Boolean(a.destacado)); // lo destacado va primero
   return {
     menu: {
       formato: FORMATO_MENU,
@@ -320,12 +361,14 @@ export function menuPublico(reg) {
       notaEntrega: reg.entrega.notaEntrega,
       canal: reg.pedido.canal,
       contacto: reg.pedido.contacto,
-      anticipacion: reg.pedido.anticipacion,
+      // Por tanda, las fechas las dice el periodo: un «Aparta antes del 12 de septiembre» viejo lo contradice.
+      anticipacion: porTanda(reg.horario) && /\d+ de (ene|feb|mar|abr|may|jun|jul|ago|sep|oct|nov|dic)/i.test(reg.pedido.anticipacion) ? '' : reg.pedido.anticipacion,
       pagos: reg.pedido.pagos,
       efectivo: reg.pedido.pagos.includes('efectivo') ? reg.pedido.efectivo || '' : '',
       productos,
       faq: reg.textos.faq,
       estilo: reg.cartel.estilo,
+      ...marca(reg.negocio.logo, reg.cartel.color),
     },
     omitidos,
   };
@@ -348,8 +391,7 @@ function lista(v, max, fn) {
 
 /** Los mismos campos de venta, ya validados. */
 function camposPublicos(h) {
-  const { abre, cierra, desde, hasta, diasAntes, horaPedidos, cierranAntes, zonaHoraria } = completarHorario(h);
-  return { abre, cierra, desde, hasta, diasAntes, horaPedidos, cierranAntes, zonaHoraria };
+  return camposVenta(completarHorario(h));
 }
 
 export function sanitizarMenu(raw) {
@@ -368,6 +410,7 @@ export function sanitizarMenu(raw) {
       categoria: texto(p?.categoria, 40),
       disponible: p?.disponible !== false,
       opciones: opcionesDe(p?.opciones, precio),
+      ...extras(p, precio),
     };
   });
   const h = m.horario || {};
@@ -401,6 +444,7 @@ export function sanitizarMenu(raw) {
     productos,
     faq: lista(m.faq, 5, (q) => (q?.p && q?.r ? { p: texto(q.p, 90), r: texto(q.r, 200) } : null)),
     estilo: ESTILOS_CARTEL.includes(m.estilo) ? m.estilo : 'calido',
+    ...marca(m.logo, m.color),
   };
 }
 
@@ -441,7 +485,10 @@ export function specCartel(menu, cartel = {}) {
     lema: menu.lema,
     zona: menu.zona,
     // En el cartel caben 3; los demás se anuncian como «y N más».
-    lineas: menu.productos.slice(0, 3).map((p) => ({ emoji: p.emoji, nombre: p.nombre, precio: p.precio, unidad: p.unidad })),
+    lineas: menu.productos.slice(0, 3).map((p) => ({ emoji: p.emoji, nombre: p.nombre, precio: p.precio, unidad: p.unidad, foto: p.foto, destacado: p.destacado, precioAntes: p.precioAntes })),
+    logo: menu.logo,
+    color: menu.color,
+    colorSuave: menu.colorSuave,
     mas: Math.max(0, menu.productos.length - 3),
     cuando: menu.cuando,
     entrega: menu.entrega,
@@ -460,7 +507,7 @@ export function textoCompartir(menu, textos = {}, enlace = '') {
   l.push(`*${menu.nombre}*${menu.lema ? ' — ' + menu.lema : ''}`);
   if (textos.anuncio) l.push(textos.anuncio);
   l.push('');
-  for (const p of menu.productos) l.push(`${p.emoji || '•'} ${p.nombre} — ${precioTexto(p.precio)}${p.unidad && p.unidad !== 'pieza' ? ' el ' + p.unidad : ''}${p.opciones?.length ? ` (${p.opciones.map((o) => o.nombre + (o.precioExtra ? ' $' + (p.precio + o.precioExtra) : '')).join(', ')})` : ''}`);
+  for (const p of menu.productos) l.push(`${p.emoji || '•'} ${p.nombre} — ${precioTexto(p.precio)}${p.unidad && p.unidad !== 'pieza' ? ' el ' + p.unidad : ''}${p.opciones?.length ? ` (${p.opciones.map((o) => o.nombre + (o.precioExtra ? ' $' + (p.precio + o.precioExtra) : '')).join(', ')})` : ''}${p.destacado ? ` ${DESTACADOS[p.destacado].join(' ')}${p.precioAntes ? `, antes ${precioTexto(p.precioAntes)}` : ''}` : ''}`);
   l.push('');
   if (menu.cuando) l.push(`🗓️ ${menu.cuando}`);
   if (menu.entrega) l.push(`🛍️ ${menu.entrega}`);

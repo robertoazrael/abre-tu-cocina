@@ -166,3 +166,26 @@ test('avisos: firma válida, solo servicios conocidos y olvida los celulares que
   assert.ok(verify('sha256', Buffer.from(`${a}.${b}`), { key: createPublicKey({ key: { kty: jwk.kty, crv: jwk.crv, x: jwk.x, y: jwk.y }, format: 'jwk' }), dsaEncoding: 'ieee-p1363' }, Buffer.from(f, 'base64url')));
   assert.equal(JSON.parse(Buffer.from(b, 'base64url')).aud, 'https://fcm.googleapis.com');
 });
+
+test('por tandas: el servidor cuida el periodo de pedidos y el horario de reparto', async () => {
+  const { ahoraEn, sumarDias } = await import('../public/lib/ventas.js');
+  const t = (await abrirCuenta(post, { alias: 'Beto', whatsapp: '9990000033' })).token;
+  const id = randomUUID();
+  const hoy = ahoraEn('America/Cancun').slice(0, 10);
+  const registro = (h) => ({ negocio: { nombre: 'Carnes Beto' }, horario: { tipo: 'temporada', zonaHoraria: 'America/Cancun', abre: '10:00', cierra: '14:00', domAbre: '16:00', domCierra: '17:00', ...h }, entrega: { recoger: true, domicilio: true }, pedido: { canal: 'whatsapp', contacto: '9990000033' }, productos: [{ id: 'carne', nombre: 'Paquete de 4', precioManual: 120 }] });
+  const abierta = { desde: sumarDias(hoy, 4), pedidosAbren: `${sumarDias(hoy, -1)}T09:00`, pedidosCierran: `${sumarDias(hoy, 2)}T20:00` };
+  const g = await llamar('/api/cocina', { id, registro: registro(abierta) }, t);
+  const url = (await llamar('/api/publicar', { cocina: id }, t)).d.slug;
+  const pide = (extra) => llamar(`/m/${url}/pedido`, { id: randomUUID(), nombre: 'Ana', tel: '9990000044', modo: 'recoger', dia: abierta.desde, hora: '10:00', pago: 'efectivo', items: [{ id: 'carne', cant: 1 }], ...extra });
+  assert.equal((await pide()).status, 200);
+  assert.equal((await pide({ modo: 'domicilio', dir: 'Calle 1' })).status, 409, 'a las 10 no reparten');
+  assert.equal((await pide({ modo: 'domicilio', dir: 'Calle 1', hora: '16:30' })).status, 200);
+  // Cierra el periodo: ya no entran pedidos, pero ella sí puede anotar a quien le llame.
+  assert.equal((await llamar('/api/cocina', { id, version: g.d.version, registro: registro({ ...abierta, pedidosCierran: `${hoy}T00:00` }) }, t)).status, 200);
+  const tarde = await pide();
+  assert.deepEqual([tarde.status, tarde.d.error], [409, 'Ya cerraron los pedidos.']);
+  const a = await llamar('/api/pedidos', { cocina: id, accion: 'anotar', id: randomUUID(), nombre: 'Le llamó', items: [{ id: 'carne', cant: 2 }], dia: abierta.desde, hora: '10:00' }, t);
+  assert.equal(a.d.pedidos.length, 3);
+  // Otro aparato con la misma cuenta ve lo mismo.
+  assert.equal((await llamar(`/api/pedidos?cocina=${id}`, null, t)).d.pedidos.length, 3);
+});

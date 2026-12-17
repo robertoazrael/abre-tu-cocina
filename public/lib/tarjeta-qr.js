@@ -2,8 +2,9 @@
 // en la puerta, el puesto o la bolsa de entrega. Un QR solo, sin contexto, nadie sabe qué es;
 // por eso la tarjeta dice de quién es, qué vende, cómo pedir y a dónde lleva.
 import { dibujarQR } from './qr.js';
+import { ponerFoto } from './foto.js';
 
-const P = { azul: '#1645B9', maiz: '#FFD24D', rojo: '#C83146', fondo: '#FFFBF1', tinta: '#172448', gris: '#4f587a' };
+const BASE = { azul: '#1645B9', maiz: '#FFD24D', rojo: '#C83146', fondo: '#FFFBF1', tinta: '#172448', gris: '#4f587a' };
 const TIT = (peso, px) => `${peso} ${px}px "Baloo 2", "Arial Rounded MT Bold", system-ui, sans-serif`;
 const TXT = (peso, px) => `${peso} ${px}px "Nunito Sans", system-ui, sans-serif`;
 const mxn = (n) => '$' + Number(n).toLocaleString('es-MX', { maximumFractionDigits: 2 });
@@ -20,7 +21,8 @@ function ajustar(ctx, texto, ancho, tam, min, fuente) {
  * @param {string} enlace  enlace corto del menú (lo que abre el QR)
  * @returns {HTMLCanvasElement|null} null si el enlace no cabe en un QR
  */
-export function dibujarTarjetaQR(canvas, menu, enlace) {
+export function dibujarTarjetaQR(canvas, menu, enlace, fotos = new Map()) {
+  const P = { ...BASE, ...(menu.color ? { azul: menu.color, rojo: menu.color, maiz: menu.color } : {}) };
   const W = (canvas.width = 1080);
   const H = (canvas.height = 1350);
   const ctx = canvas.getContext('2d');
@@ -43,6 +45,9 @@ export function dibujarTarjetaQR(canvas, menu, enlace) {
     ctx.lineWidth = 4;
     ctx.stroke();
   }
+
+  const logo = fotos.get(menu.logo);
+  if (logo) ponerFoto(ctx, logo, W / 2 - 66, 10, 132, 66, '#FFFFFF');
 
   // Nombre y lema
   ctx.textAlign = 'center';

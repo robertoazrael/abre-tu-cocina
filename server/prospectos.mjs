@@ -14,7 +14,7 @@
 import { randomUUID, createHash } from 'node:crypto';
 import { leer, guardar, crear, borrar, cambiar, listar } from './almacen.mjs';
 
-export const LIMITE_COCINAS = () => Number(process.env.LIMITE_COCINAS || 2);
+export const LIMITE_COCINAS = () => Number(process.env.LIMITE_COCINAS || 10);
 const RE_CORREO = /^[^\s@<>]{1,64}@[^\s@<>]{1,190}\.[a-z]{2,}$/i;
 
 const sha = (t) => createHash('sha256').update(t).digest('hex');

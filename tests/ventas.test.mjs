@@ -1,8 +1,8 @@
 // Días de venta, horas y cuándo se puede pedir.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { leerHoras, leerFecha, completarHorario, diasParaPedir, horasTexto, fechaTexto, ahoraEn } from '../public/lib/ventas.js';
-import { bloqueosPublicar, normalizarRegistro, textoCuando } from '../public/lib/esquema.js';
+import { leerHoras, leerFecha, completarHorario, diasParaPedir, horasTexto, fechaTexto, ahoraEn, proximasTandas, etapaDe, errorTanda } from '../public/lib/ventas.js';
+import { bloqueosPublicar, normalizarRegistro, textoCuando, textoHorario } from '../public/lib/esquema.js';
 
 test('lee las horas como las dice la gente', () => {
   const casos = { '6 a 10 pm': ['18:00', '22:00'], '10 a 2': ['10:00', '14:00'], '10 am a 2 pm': ['10:00', '14:00'], '10 de la mañana a 2 de la tarde': ['10:00', '14:00'], '7 a 11 am': ['07:00', '11:00'], '2 a 8 pm': ['14:00', '20:00'], '10:00 a 14:00': ['10:00', '14:00'], '1 a 5': ['13:00', '17:00'], '10 a 2 pm': ['10:00', '14:00'], 'de 8:30 am a 12:30 pm': ['08:30', '12:30'], '7 pm a 1 am': ['19:00', '01:00'], 'todo el día': ['00:00', '23:59'] };
@@ -66,4 +66,40 @@ test('no se publica sin horas, sin fecha o con la CLABE incompleta', () => {
   assert.equal(textoCuando(reg), 'Para el Día de Muertos · 1 de noviembre · 10 am a 6 pm');
   reg.horario.desde = '2020-11-01';
   assert.match(bloqueosPublicar(reg)[0].texto, /ya pasó/);
+});
+
+// Pide del 4 (9 am) al 7 (8 pm), prepara dos días y entrega el 9 y el 10.
+const tanda = (extra) => completarHorario({ tipo: 'temporada', desde: '2027-01-09', hasta: '2027-01-10', abre: '10:00', cierra: '14:00', pedidosAbren: '2027-01-04T09:00', pedidosCierran: '2027-01-07T20:00', ...extra }, '2026-12-16');
+
+test('por tandas: solo se pide dentro del periodo', () => {
+  assert.deepEqual(completarHorario(tanda(), '2026-12-16'), tanda());
+  assert.deepEqual(diasParaPedir(tanda(), '2027-01-04T08:59'), { dias: [], siguiente: { dia: '2027-01-09', abre: '2027-01-04T09:00' } }, 'antes no se guardan pedidos');
+  const r = diasParaPedir(tanda(), '2027-01-07T19:59');
+  assert.deepEqual(r.dias.map((d) => [d.dia, d.abierto, d.cierra]), [['2027-01-09', true, '2027-01-07T20:00'], ['2027-01-10', true, '2027-01-07T20:00']]);
+  assert.deepEqual(diasParaPedir(tanda(), '2027-01-07T20:00'), { dias: [], siguiente: null, entrega: '2027-01-09' }, 'cerrado, pero falta entregar');
+  assert.deepEqual(diasParaPedir(tanda(), '2027-01-10T14:00'), { dias: [], siguiente: null });
+  assert.deepEqual(['2027-01-01T00:00', '2027-01-05T00:00', '2027-01-08T00:00', '2027-01-09T10:00'].map((x) => etapaDe(tanda(), x)), ['antes', 'pedidos', 'preparar', 'entregar']);
+});
+
+test('por tandas: se repite sin volver a poner fechas', () => {
+  const desdes = (h, ahora) => proximasTandas(h, ahora).map((t) => t.desde);
+  assert.deepEqual(desdes(tanda({ repite: 'semana' }), '2027-01-10T14:00'), ['2027-01-16', '2027-01-23', '2027-01-30']);
+  assert.deepEqual(desdes(tanda({ repite: 'quincena' }), '2028-06-01T00:00').map((d) => new Date(`${d}T12:00Z`).getUTCDay()), [6, 6, 6], 'sigue cayendo en sábado');
+  assert.deepEqual(desdes(tanda({ repite: 'mes', desde: '2027-01-31', hasta: '' }), '2027-01-01T00:00'), ['2027-01-31', '2027-02-28', '2027-03-31']);
+  assert.equal(diasParaPedir(tanda({ repite: 'semana' }), '2027-01-08T12:00').siguiente.abre, '2027-01-11T09:00');
+  assert.equal(diasParaPedir(tanda({ repite: 'mes' }), '2029-05-05T12:00').dias[0].dia, '2029-05-09', 'años después sigue sirviendo');
+  assert.equal(textoHorario(tanda(), '2027-01-01T00:00'), 'Pide del 4 al 7 de enero · Entrega del 9 al 10 de enero · 10 am a 2 pm');
+  assert.equal(textoHorario(tanda({ repite: 'semana', hasta: '' }), '2027-01-25T00:00'), 'Pide del 25 al 28 de enero · Entrega el 30 de enero · 10 am a 2 pm · Cada semana');
+});
+
+test('por tandas: los repartidores tienen su horario', () => {
+  const d = diasParaPedir(tanda({ domAbre: '16:00', domCierra: '17:00' }), '2027-01-05T00:00').dias[0];
+  assert.deepEqual([d.horas[0], d.horasDomicilio], ['10:00', ['16:00', '16:30', '17:00']]);
+});
+
+test('por tandas: avisa si las fechas no cuadran', () => {
+  assert.match(errorTanda(tanda({ pedidosCierran: '2027-01-03T10:00' })).texto, /después de que abren/);
+  assert.match(errorTanda(tanda({ pedidosCierran: '2027-01-11T10:00' })).texto, /antes de tu entrega/);
+  assert.match(errorTanda(tanda({ hasta: '2027-01-16', repite: 'semana' })).texto, /dura más/);
+  assert.equal(errorTanda(tanda({ repite: 'mes' })), null);
 });
