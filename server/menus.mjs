@@ -114,12 +114,15 @@ export async function obtenerFicha(slug) {
 const esc = (t) => String(t ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
 /**
- * Inserta el menú en la plantilla menu.html (la misma que usa el kit descargable) y agrega
+ * Inserta el menú en la plantilla menu.html y agrega
  * título y etiquetas Open Graph: así WhatsApp y Facebook muestran «Tortas El Güero» con lo
  * que vende y una imagen, en lugar de solo «Menú».
  */
-export function htmlMenu(plantilla, menu, origen = '', { pedidos = false } = {}) {
-  const datos = `<script>window.__MENU__=${JSON.stringify(menu).replace(/</g, '\\u003c')};${pedidos ? 'window.__PEDIDOS__=true;' : ''}</script>`;
+export function htmlMenu(plantilla, menu, origen = '', { pedidos = false, fotos = '/api/foto' } = {}) {
+  const datos = `<script>window.__MENU__=${JSON.stringify(menu).replace(/</g, '\\u003c')};window.__FOTOS__=${JSON.stringify(fotos)};${pedidos ? 'window.__PEDIDOS__=true;' : ''}</script>`;
+  // Al mandar el enlace por WhatsApp se ve su comida, si ya puso foto.
+  const id = menu.productos.find((p) => p.foto)?.foto || menu.logo;
+  const foto = id && `${fotos.startsWith('/') ? origen : ''}${fotos}/${id}.jpg`;
   const titulo = `${menu.nombre} · Menú`;
   const lista = menu.productos.slice(0, 4).map((p) => `${p.emoji || ''} ${p.nombre} $${p.precio}`.trim()).join(' · ');
   const descripcion = [lista, menu.cuando].filter(Boolean).join(' — ').slice(0, 200);
@@ -129,7 +132,7 @@ export function htmlMenu(plantilla, menu, origen = '', { pedidos = false } = {})
     `<meta name="description" content="${esc(descripcion)}" />`,
     `<meta property="og:type" content="website" />`,
     origen ? `<meta property="og:url" content="${esc(`${origen}/m/${menu.slug}`)}" />` : '',
-    origen ? `<meta property="og:image" content="${esc(origen)}/img/compartir-moviles.png" />` : '',
+    origen ? `<meta property="og:image" content="${esc(foto || `${origen}/img/compartir-moviles.png`)}" />` : '',
   ].filter(Boolean).join('\n    ');
   return plantilla.replace('<title>Menú</title>', `<title>${esc(titulo)}</title>\n    ${og}`).replace('<!--DATOS-->', datos);
 }

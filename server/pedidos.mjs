@@ -74,14 +74,15 @@ function lineasDe(menu, items) {
 }
 
 /** Día y hora de entrega, contra los días que la cocina tiene abiertos en este momento. */
-function cuandoDe(menu, e, { aMano = false } = {}) {
+function cuandoDe(menu, e, modo, { aMano = false } = {}) {
   const libre = texto(e.hora, 40);
   if (aMano) return { dia: esFecha(e.dia) ? e.dia : '', hora: libre, abre: '' };
-  const { dias, siguiente } = diasParaPedir(menu.horario, ahoraEn(menu.horario.zonaHoraria));
-  if (!dias.length) throw falla(siguiente ? `Los pedidos abren el ${momento(siguiente.abre)}.` : 'Esta venta ya terminó.', 409);
+  const { dias, siguiente, entrega } = diasParaPedir(menu.horario, ahoraEn(menu.horario.zonaHoraria));
+  if (!dias.length) throw falla(siguiente ? `Los pedidos abren el ${momento(siguiente.abre)}.` : entrega ? 'Ya cerraron los pedidos.' : 'Esta venta ya terminó.', 409);
   const d = dias.find((x) => x.dia === (e.dia || dias[0].dia));
   if (!d) throw falla('Ese día ya no se puede pedir. Elige otro.', 409);
-  if (d.horas.length && !d.horas.includes(e.hora)) throw falla(e.hora ? 'Esa hora ya no está disponible. Elige otra.' : 'Elige a qué hora.', e.hora ? 409 : 400);
+  const horas = (modo === 'domicilio' && d.horasDomicilio) || d.horas;
+  if (horas.length && !horas.includes(e.hora)) throw falla(e.hora ? 'Esa hora ya no está disponible. Elige otra.' : 'Elige a qué hora.', e.hora ? 409 : 400);
   return { dia: d.dia, hora: libre, abre: d.abierto ? '' : d.abre };
 }
 
@@ -99,7 +100,7 @@ function armar(menu, e, { aMano = false } = {}) {
   const pago = pagos.includes(e.pago) ? e.pago : pagos[0];
   return {
     nombre, tel, modo, dir, pago, items, envio,
-    ...cuandoDe(menu, e, { aMano }),
+    ...cuandoDe(menu, e, modo, { aMano }),
     billete: pago === 'efectivo' ? texto(String(e.billete ?? ''), 12) : '',
     notas: texto(e.notas, 200),
     total: centavos(items.reduce((s, l) => s + l.sub, 0) + envio),

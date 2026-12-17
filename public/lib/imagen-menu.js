@@ -2,6 +2,8 @@
 // WhatsApp, Facebook e Instagram muestran completo. Lleva el QR para hacer el pedido.
 // Sirve también para imprimir: se pega en la puerta, en el puesto o en la caja de entrega.
 import { dibujarQR } from './qr.js';
+import { ponerFoto } from './foto.js';
+import { DESTACADOS } from './esquema.js';
 
 const PALETA = { azul: '#1645B9', amarillo: '#FFD24D', rojo: '#C83146', crema: '#FFFBF1', tinta: '#172448', gris: '#5b6382' };
 const mxn = (n) => '$' + Number(n).toLocaleString('es-MX', { maximumFractionDigits: 2 });
@@ -28,13 +30,14 @@ function envolver(ctx, texto, ancho, max = 2) {
  * @param {object} menu    menú público (formato abre-tu-cocina/menu)
  * @param {string} enlace  dirección para pedir (va en el QR)
  */
-export function dibujarImagenMenu(canvas, menu, enlace) {
+export function dibujarImagenMenu(canvas, menu, enlace, fotos = new Map()) {
   const lista = menu.productos.slice(0, 8);
   // Alto según cuántos productos haya: mínimo cuadrado (1080), máximo 1350 (vertical 4:5).
   const W = (canvas.width = 1080);
   const H = (canvas.height = Math.min(1350, Math.max(1080, 395 + lista.length * 160 + 300)));
   const ctx = canvas.getContext('2d');
-  const P = PALETA;
+  const P = { ...PALETA, ...(menu.color ? { azul: menu.color, rojo: menu.color } : {}) };
+  const logo = fotos.get(menu.logo);
   const fuente = (peso, px) => `${peso} ${px}px "Baloo 2", "Arial Rounded MT Bold", system-ui, sans-serif`;
 
   ctx.fillStyle = P.crema;
@@ -51,11 +54,14 @@ export function dibujarImagenMenu(canvas, menu, enlace) {
   ctx.fillStyle = '#fff';
   let tam = 92;
   ctx.font = fuente(800, tam);
-  while (ctx.measureText(menu.nombre).width > W - 180 && tam > 48) ctx.font = fuente(800, (tam -= 4));
-  ctx.fillText(menu.nombre, W / 2, 150);
+  // Con logo, el nombre se acomoda a su derecha.
+  const [cx, cw] = logo ? [W / 2 + 95, W - 390] : [W / 2, W - 180];
+  if (logo) ponerFoto(ctx, logo, 76, 68, 140, 70, '#FFFFFF');
+  while (ctx.measureText(menu.nombre).width > cw && tam > 40) ctx.font = fuente(800, (tam -= 4));
+  ctx.fillText(menu.nombre, cx, 150, cw);
   ctx.font = fuente(600, 34);
   ctx.fillStyle = P.amarillo;
-  ctx.fillText(menu.lema || 'Hecho en casa', W / 2, 205, W - 180);
+  ctx.fillText(menu.lema || 'Hecho en casa', cx, 205, cw);
 
   // Cuándo
   ctx.fillStyle = P.tinta;
@@ -78,7 +84,9 @@ export function dibujarImagenMenu(canvas, menu, enlace) {
     ctx.stroke();
     const medio = y + (alto - 16) / 2;
     ctx.font = `${Math.min(70, alto * 0.5)}px system-ui, sans-serif`;
-    ctx.fillText(p.emoji || '🍽️', 88, medio + alto * 0.17);
+    const foto = fotos.get(p.foto);
+    if (foto) ponerFoto(ctx, foto, 70, y + 10, Math.min(alto - 36, 108), 18);
+    else ctx.fillText(p.emoji || '🍽️', 88, medio + alto * 0.17);
     // Precio en etiqueta amarilla
     ctx.font = fuente(800, Math.min(50, alto * 0.36));
     const precio = mxn(p.precio);
@@ -91,14 +99,15 @@ export function dibujarImagenMenu(canvas, menu, enlace) {
     ctx.textAlign = 'center';
     ctx.fillText(precio, W - 80 - ancho / 2, medio + alto * 0.13);
     ctx.textAlign = 'left';
-    const xTexto = 190;
+    const xTexto = 200;
+    const debajo = p.destacado ? DESTACADOS[p.destacado].join(' ') + (p.precioAntes ? ` · antes ${mxn(p.precioAntes)}` : '') : p.descripcion && p.descripcion + (p.unidad ? ` · por ${p.unidad}` : '');
     const anchoTexto = W - 120 - ancho - xTexto;
     ctx.font = fuente(800, Math.min(44, alto * 0.3));
-    ctx.fillText(envolver(ctx, p.nombre, anchoTexto, 1)[0] || '', xTexto, p.descripcion && alto > 100 ? medio - 4 : medio + 14);
-    if (p.descripcion && alto > 100) {
-      ctx.font = fuente(500, 27);
-      ctx.fillStyle = P.gris;
-      ctx.fillText(envolver(ctx, p.descripcion + (p.unidad ? ` · por ${p.unidad}` : ''), anchoTexto, 1)[0] || '', xTexto, medio + 36);
+    ctx.fillText(envolver(ctx, p.nombre, anchoTexto, 1)[0] || '', xTexto, debajo && alto > 100 ? medio - 4 : medio + 14);
+    if (debajo && alto > 100) {
+      ctx.font = fuente(p.destacado ? 700 : 500, 27);
+      ctx.fillStyle = p.destacado ? P.rojo : P.gris;
+      ctx.fillText(envolver(ctx, debajo, anchoTexto, 1)[0] || '', xTexto, medio + 36);
     }
     y += alto;
   }

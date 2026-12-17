@@ -19,11 +19,15 @@ Una persona describe con sus palabras qué cocina. Un **agente de IA** convierte
 │  ├─ lib/cartel.js     dibuja el PNG en <canvas>      │  JSON  │           ├─ herramientas = código real      │
 │  └─ lib/recursos.js   enlaces verificados            │        │           └─ server/ejemplo.mjs (sin IA)     │
 │                                                       │        └──────────────────────────────────────────────┘
-│ menu.html  (autocontenido: menú, pedido, comandas)   │
+│ menu.html  (autocontenido: menú y pedido)            │
 └───────────────────────────────────────────────────────┘
 ```
 
 Los módulos de `public/lib/` se usan **en los dos lados**: el navegador los importa directamente y el servidor los importa con rutas relativas. Así existe una sola implementación de cada regla.
+
+### Venta por tandas
+
+Una venta `temporada` puede llevar su periodo de pedidos (`pedidosAbren`, `pedidosCierran`), entrega (`desde`–`hasta`, de `abre` a `cierra`), horario de reparto (`domAbre`, `domCierra`) y `repite` (`semana`, `quincena`, `mes`). Lo que hay entre cerrar y entregar es la preparación. Se guarda solo la primera tanda; `proximasTandas()` en [`lib/ventas.js`](../public/lib/ventas.js) calcula las demás, y el servidor escribe las fechas vigentes cada vez que se abre el menú (`menuAlDia`). Sin periodo, rigen `diasAntes` y `cierranAntes`, como antes.
 
 ### Pedidos
 
@@ -121,11 +125,25 @@ La lógica está en [`server/http.mjs`](../server/http.mjs):
 - **Dos celulares a la vez:** cada cambio sube `version`. Si alguien guarda sobre una versión vieja recibe un 409 con la vigente, en lugar de borrar lo del otro.
 - **Dónde vive el dato** es asunto de un solo archivo, [`server/almacen.mjs`](../server/almacen.mjs): Netlify Blobs o archivos. Ver [mudanza.md](mudanza.md).
 
+### Fotos, logo y color
+
+- El celular recorta la foto en cuadro (800 × 800, JPEG) antes de subirla: todas se ven parejas, pesan poco y se van sin los datos de dónde se tomaron ([`public/lib/foto.js`](../public/lib/foto.js)).
+- [`server/fotos.mjs`](../server/fotos.mjs) las guarda en Cloudflare R2 si están sus variables; si no, en el mismo almacén. El registro solo lleva el identificador, así que mudarse no cambia ningún menú. Una foto que ya no se usa se borra al guardar la cocina.
+- El color se oscurece hasta que la letra blanca se lea encima ([`public/lib/color.js`](../public/lib/color.js)).
+
+### Conexión para asistentes
+
+[`server/asistentes.mjs`](../server/asistentes.mjs) atiende `/api/v1/*`. La dueña crea en «Mi cuenta» un permiso para una cocina y recibe una llave que se muestra una vez; aquí solo queda su huella. El asistente lee `/api/v1/openapi.json` para saber qué puede hacer: ver el menú y los pedidos, anotar un pedido, avanzarlo, cambiar un precio, destacar un producto, avisar qué se acabó y pausar.
+
+- Cada escritura lleva `idempotency`: repetir el envío no anota dos veces ni sube dos veces el precio.
+- Un cambio de precio de más de la mitad pide confirmación, porque al dictar se confunden 90 y 900.
+- No ve costos, CLABE, teléfonos ni direcciones, y no puede cancelar pedidos.
+
 ### Sin cuenta: el menú en el enlace
 
-El menú público se serializa en JSON, se codifica en base64url y viaja en el `#hash` del enlace (`menu.html#m=...`). El *hash* nunca se envía al servidor, así que no hace falta guardar nada y el enlace abre en incógnito. La desventaja es que, si cambias un precio, tienes que volver a compartir el enlace. Hoy se usa para la vista previa y el kit descargable.
+El menú público se serializa en JSON, se codifica en base64url y viaja en el `#hash` del enlace (`menu.html#m=...`). El *hash* nunca se envía al servidor, así que no hace falta guardar nada y el enlace abre en incógnito. La desventaja es que, si cambias un precio, tienes que volver a compartir el enlace. Hoy se usa solo para la vista previa.
 
-`menu.html` también es el **kit descargable**: `app.js` lo descarga, inyecta los datos en lugar del comentario `<!--DATOS-->` y lo guarda como un archivo que funciona sin internet. El panel de comandas usa `localStorage`, la memoria del propio navegador.
+Esa vista previa **no acepta pedidos**. Antes había un kit descargable que los guardaba en `localStorage`: así se perdió el primer pedido real, porque solo existía en ese aparato. Ahora todo pedido vive en el servidor.
 
 ## 7. Pruebas
 
@@ -161,6 +179,5 @@ npm test
 | HTML + JavaScript sin framework ni build | Cero dependencias; cualquiera lo abre y lo entiende; nada se rompe al instalar | Astro o React: más tiempo y más piezas para un MVP |
 | Una función serverless | Solo hace falta para proteger la llave de IA | Un servidor propio con base de datos |
 | Menú en el `#hash` | Privacidad y cero almacenamiento | Guardar menús en una base de datos (requiere cuentas y moderación) |
-| Comandas en `localStorage` | Sin cuentas, gratis y funciona sin internet | Sistema de pedidos en línea: fuera del alcance del MVP |
 | Cartel en `<canvas>` con plantilla | Rápido, gratis y con precios siempre exactos | Imágenes generadas con IA: costosas y pueden «inventar» texto |
 | Formulario de entrevista en lugar de chat | Más fácil para quien no usa tecnología; menos errores | Chat abierto |
