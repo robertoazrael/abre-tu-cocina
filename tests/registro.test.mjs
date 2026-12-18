@@ -375,6 +375,19 @@ test('perdió su correo: pide ayuda, soporte lo cambia y se activa en 24 horas',
   assert.equal((await entrarCon('c9990000031@ejemplo.com')).nueva, true);
 });
 
+test('correo: el botón solo va si el enlace es del mismo dominio que manda', async () => {
+  const { enlaceConfiable } = await import('../server/correo.mjs');
+  assert.equal(enlaceConfiable('https://otro.ejemplo'), true, 'sin llave no sale ningún correo');
+  process.env.RESEND_API_KEY = 'llave-falsa';
+  try {
+    assert.equal(enlaceConfiable('https://abretucocina.com'), true);
+    assert.equal(enlaceConfiable('https://www.abretucocina.com'), true);
+    for (const s of ['https://abre-tu-cocina-stg.netlify.app', 'https://falsoabretucocina.com', 'https://abretucocina.com.otro.mx', '']) assert.equal(enlaceConfiable(s), false, s);
+  } finally {
+    delete process.env.RESEND_API_KEY;
+  }
+});
+
 test('correo: sale por Resend, y si falla no se filtra nada', async () => {
   const { mandar } = await import('../server/correo.mjs');
   process.env.RESEND_API_KEY = 'llave-falsa';

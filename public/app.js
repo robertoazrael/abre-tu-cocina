@@ -585,7 +585,7 @@ function pasoCodigo() {
         <input type="text" class="codigo" name="codigo" inputmode="numeric" autocomplete="one-time-code" maxlength="12" placeholder="••••••"></label>
       <div id="err"></div>
       <button class="btn prim ancho grande" type="submit">${cambio ? 'Confirmar' : 'Entrar'} →</button>
-      <p class="peq centro" style="margin:12px 0 0">¿No te llega? Busca en <b>Spam</b> o correo no deseado.</p>
+      <p class="peq centro" style="margin:12px 0 0">¿No te llega? Busca en <b>Spam</b> o correo no deseado. Si está ahí, toca <b>«No es spam»</b> y los siguientes te llegarán mejor.</p>
     </form>
     <p class="centro"><button class="btn-txt" data-a="acceso-reenviar">Mandar otro código</button> · <button class="btn-txt" data-a="acceso-correo">Cambiar el correo</button></p>
     ${cambio ? '' : '<p class="centro"><button class="btn-txt" data-a="acceso-ayuda">Ya no puedo abrir ese correo</button></p>'}`;

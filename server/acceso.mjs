@@ -11,7 +11,7 @@
 
 import { randomBytes, randomInt, randomUUID, createHash } from 'node:crypto';
 import { leer, guardar, borrar, cambiar, crear } from './almacen.mjs';
-import { mandar, SOPORTE } from './correo.mjs';
+import { mandar, enlaceConfiable, SOPORTE } from './correo.mjs';
 import { abrirSesion, buscarContacto, datosCuenta, limpiarCorreo, normalizarWhatsApp, ponerCorreo, registrar, rondaDe, soltarContacto, apartarContacto } from './prospectos.mjs';
 
 const VIVE_MS = 10 * 60 * 1000;
@@ -39,7 +39,7 @@ async function mandarCodigo(uso, correo, sitio) {
   const sal = randomUUID();
   // El enlace es solo para quien ya tiene cuenta: puede abrirse en otro navegador y ahí no estaría el menú
   // que alguien nuevo acaba de armar.
-  const c = uso === 'entrar' && sitio ? await buscarContacto('correo', correo) : null;
+  const c = uso === 'entrar' && sitio && enlaceConfiable(sitio) ? await buscarContacto('correo', correo) : null;
   const secreto = c && c.desde <= ahora ? randomBytes(24).toString('base64url') : '';
   const nuevo = (x) => {
     const envios = (x?.envios || []).filter((t) => ahora - t < 3600e3);
@@ -51,7 +51,7 @@ async function mandarCodigo(uso, correo, sitio) {
   await mandar({
     para: correo,
     asunto: `${codigo} es tu código de Abre tu Cocina`,
-    lineas: [uso === 'entrar' ? secreto ? 'Toca el botón para entrar a tu cocina en este celular:' : 'Este es tu código para entrar a tu cocina:' : 'Este es tu código para confirmar tu correo:', secreto ? 'El botón y el código sirven una vez cada uno, por 10 minutos.' : 'Escríbelo en la página donde lo pediste. Sirve por 10 minutos.', 'No le pases este correo ni el código a nadie: nosotros nunca te los vamos a pedir. Si no fuiste tú, ignora este mensaje.'],
+    lineas: [uso === 'entrar' ? secreto ? 'Toca el botón para entrar a tu cocina en este celular:' : 'Este es tu código para entrar a tu cocina:' : 'Este es tu código para confirmar tu correo:', secreto ? 'El botón y el código sirven una vez cada uno, por 10 minutos.' : 'Escríbelo en la página donde lo pediste. Sirve por 10 minutos.', 'No compartas este correo con nadie. Si no lo pediste tú, no hagas nada.'],
     destacado: codigo,
     boton: secreto ? { texto: 'Entrar a mi cocina', url: `${sitio}/#entrar=${clave}.${secreto}`, luego: 'Si quieres entrar donde pediste este correo, escribe allá este código:' } : null,
   });
