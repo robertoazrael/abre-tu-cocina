@@ -43,6 +43,7 @@ Lo decimos abiertamente porque el proyecto también sirve para aprender a pedirl
 La primera versión pedía un «código de demo» para usar la IA. Lo quitamos: nadie que cocina sabe qué es eso. Ahora la persona deja su apodo y su WhatsApp o correo, que es justo el contacto con el que después se le puede ofrecer un asistente que atienda sus pedidos. El costo de la IA (centavos por cocina) se paga con ese prospecto. Detalles en [server/prospectos.mjs](server/prospectos.mjs) y el [aviso de privacidad](public/privacidad.html).
 
 - Cupo: `LIMITE_COCINAS` (10) cocinas nuevas por contacto. Volver a registrar el mismo número no regala cupo.
+- Cocinas guardadas a la vez: 2 por cuenta (`MAX_COCINAS` en [server/cocinas.mjs](server/cocinas.mjs)), la suya y un borrador. Se borran desde «Mi cuenta», con su menú, pedidos, fotos y permisos.
 - No se pide nombre completo ni se guarda la IP. Los costos de la persona se quedan en su celular.
 - Si la IA falla, **no** se cambia su historia por un guion: se conserva su texto y llena su menú a mano en los mismos 4 pasos.
 

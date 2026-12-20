@@ -6,12 +6,12 @@
 // la versión vigente en lugar de borrar lo que hizo el otro.
 
 import { normalizarRegistro, menuPublico, bloqueosPublicar } from '../public/lib/esquema.js';
-import { leer, leerConMarca, crear, reemplazar } from './almacen.mjs';
+import { leer, leerConMarca, crear, reemplazar, borrar } from './almacen.mjs';
 import { limpiarFotos } from './fotos.mjs';
-import { anotarCocina } from './prospectos.mjs';
+import { anotarCocina, quitarCocina } from './prospectos.mjs';
 import { publicar, esDeQuien } from './menus.mjs';
 
-const MAX_COCINAS = 6;
+export const MAX_COCINAS = 2; // la suya y un borrador. Quien ya tenía más las conserva, pero no agrega otra
 const RE_ID = /^[a-f0-9-]{20,40}$/i;
 
 const paraElla = ({ dueno, ...c }) => c;
@@ -33,7 +33,9 @@ export async function guardarCocina(s, { id, registro, version = 0, slug }, disp
   const { valor: previa, marca } = await leerConMarca('cocinas', id);
   let cocina;
   if (!previa) {
-    if ((s.prospecto.cocinasIds || []).length >= MAX_COCINAS) return { ok: false, error: `Ya tienes ${MAX_COCINAS} cocinas guardadas.` };
+    // Ya se había guardado y no está: la borró en otro celular. Que no reviva.
+    if (version > 0) return { ok: false, borrada: true, error: 'Esta cocina ya se borró.', status: 410 };
+    if ((await misCocinas(s)).length >= MAX_COCINAS) return { ok: false, lleno: true, error: `Ya tienes ${MAX_COCINAS} cocinas. Borra una para guardar esta.`, status: 409 };
     const suyo = slug && esDeQuien(await leer('menus', slug), { sesion: s, dispositivo, cocina: id });
     cocina = { id, dueno: s.clave, registro: limpio, slug: suyo ? slug : null, version: 1, creado: ahora, actualizado: ahora };
     // Primero se anota en la cuenta: si algo falla a la mitad, no queda una cocina que nadie encuentra.
@@ -73,6 +75,30 @@ export async function publicarCocina(s, id, dispositivo = null) {
     }
   }
   return r;
+}
+
+/**
+ * Borra la cocina y todo lo suyo: menú público, pedidos, comprobantes, fotos y permisos de asistentes.
+ * La cocina se borra casi al final: si algo falla a la mitad, sigue en su lista y puede intentarlo otra vez.
+ * `conPedidos`: ya le avisamos que hay pedidos sin entregar y aun así quiere borrarla.
+ */
+export async function borrarCocina(s, { id, conPedidos = false } = {}) {
+  const cocina = RE_ID.test(id || '') ? await leer('cocinas', id) : null;
+  if (cocina?.dueno !== s.clave) return { ok: false, error: 'No encontramos esa cocina en tu cuenta.', status: 404 };
+  const puesto = await leer('puestos', id);
+  const activos = (puesto?.pedidos || []).filter((p) => !['entregado', 'cancelado'].includes(p.estado)).length;
+  if (activos && conPedidos !== true) return { ok: false, activos, error: 'Esta cocina tiene pedidos sin entregar.', status: 409 };
+
+  if (cocina.slug && esDeQuien(await leer('menus', cocina.slug), { sesion: s, cocina: id })) await borrar('menus', cocina.slug);
+  const permisos = await leer('permisos', `cocina-${id}`);
+  await Promise.all((permisos?.lista || []).map((p) => borrar('permisos', p.huella)));
+  await borrar('permisos', `cocina-${id}`);
+  await Promise.all((puesto?.pedidos || []).filter((p) => p.pago === 'transferencia').map((p) => borrar('comprobantes', p.id)));
+  await borrar('puestos', id);
+  await limpiarFotos(id, cocina.registro, null);
+  await borrar('cocinas', id);
+  await quitarCocina(s.clave, id, cocina.slug);
+  return { ok: true };
 }
 
 /** Cambió su WhatsApp en la cuenta: se cambia también en las cocinas que usaban el número anterior. */

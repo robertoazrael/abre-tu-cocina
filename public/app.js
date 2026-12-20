@@ -40,7 +40,7 @@ import { legible } from './lib/color.js';
 import { dibujarImagenMenu } from './lib/imagen-menu.js';
 import { dibujarTarjetaQR } from './lib/tarjeta-qr.js';
 import { abrirPuesto } from './puesto.js';
-import { completarHorario, diasParaPedir, ventanaPedidos, ahoraEn, momento, fechaLarga, fechaTexto, hora12, horasTexto, porTanda, esFecha, sumarDias, moverTanda, proximasTandas, errorTanda, CADA } from './lib/ventas.js';
+import { completarHorario, diasParaPedir, ventanaPedidos, ahoraEn, fechaLarga, fechaTexto, hora12, horasTexto, porTanda, esFecha, sumarDias, moverTanda, proximasTandas, errorTanda, CADA } from './lib/ventas.js';
 
 // ---------------- Estado ----------------
 const CLAVE = 'abre-tu-cocina:v1';
@@ -271,8 +271,23 @@ async function subirAhora({ keepalive = false } = {}) {
     }
     return false;
   }
+  if (d.borrada) {
+    if (E === e) {
+      E = inicial();
+      guardarLocal();
+      pintarNube('');
+      render();
+      toast('Esta cocina se borró en otro celular.');
+    }
+    return false;
+  }
+  sinLugar = Boolean(d.lleno);
   if (!res.ok) {
     pintarNube(d.error || 'No se pudo guardar', true);
+    if (sinLugar && avisadaLlena !== e.cocinaId && e.fase !== 'cuenta') {
+      avisadaLlena = e.cocinaId; // una vez por borrador, no en cada letra
+      ventanaLleno();
+    }
     return false;
   }
   e.nube = { version: d.version, firma };
@@ -283,6 +298,22 @@ async function subirAhora({ keepalive = false } = {}) {
   else if (hayCambios()) programarSubida(400);
   else pintarNube(d.slug ? 'Guardado ✓ Tu menú ya está al día' : 'Guardado ✓');
   return true;
+}
+// Cada cuenta tiene un máximo de cocinas (server/cocinas.mjs). La que no cabe se queda en este celular.
+let sinLugar = false;
+let avisadaLlena = '';
+const porQueNoSeGuardo = () => (sinLugar ? 'Esta cocina no cabe en tu cuenta. Borra una en «Mi cuenta».' : 'Tienes cambios sin guardar. Revisa tu internet e intenta otra vez.');
+function ventanaLleno(max = 2) {
+  if (document.querySelector('dialog[open]')) return;
+  ventana(`<h3>Ya tienes ${max} cocinas</h3><p>Es lo más que puedes tener. Borra una que ya no uses y listo.</p><button class="btn prim ancho grande" data-a="mi-cuenta" data-cierra style="margin-bottom:10px">Ver mis cocinas</button>`);
+}
+/** Antes de empezar otra cocina. Sin internet no estorba: el servidor lo vuelve a revisar al guardar. */
+async function hayLugar() {
+  if (!sesion?.token) return true;
+  const { ok, d } = await api('/api/cocinas').catch(() => ({ d: {} }));
+  if (!ok || d.cocinas.length < d.max) return true;
+  ventanaLleno(d.max);
+  return false;
 }
 const guardarLocal = () => localStorage.setItem(CLAVE, JSON.stringify(E));
 
@@ -329,7 +360,7 @@ async function publicarMenuAhora({ silencioso = false }) {
   if (!sesion?.token) return null; // la pantalla le ofrece crear su cuenta
   const e = E;
   try {
-    if (!(await subirCocina())) throw new Error('No pudimos guardar tu cocina. Revisa tu internet.');
+    if (!(await subirCocina())) throw new Error(porQueNoSeGuardo());
     if (e.publicado) return e.publicado;
     const r = await api('/api/publicar', { cocina: e.cocinaId });
     if (r.status === 401) guardarSesion(null);
@@ -821,13 +852,19 @@ async function vistaCuenta() {
     toast(menusCambiados ? 'Listo: tu número nuevo ya está en tu menú' : 'Datos guardados ✓');
     render();
   });
-  const { d } = await api('/api/cocinas').catch(() => ({ d: {} }));
+  if (hayCambios()) await subirCocina();
+  const { ok, d } = await api('/api/cocinas').catch(() => ({ d: {} }));
   const caja = document.getElementById('mis-cocinas');
   if (!caja) return;
   misCocinas = d.cocinas || [];
-  caja.innerHTML = misCocinas.length
-    ? misCocinas.map((c) => `<div class="fila-cocina"><div><b>${h(c.registro.negocio.nombre || 'Sin nombre')}</b><span class="peq">${c.slug ? h(c.url.replace(/^https?:\/\//, '')) : 'Todavía sin enlace'}</span></div><button class="btn sec chico" data-a="abrir-cocina" data-id="${h(c.id)}">${c.id === E.cocinaId ? 'Seguir' : 'Abrir'}</button></div>`).join('')
-    : '<p class="peq">Todavía no tienes cocinas guardadas.</p>';
+  if (!ok) return void (caja.innerHTML = '<p>No pudimos traer tus cocinas. Revisa tu internet.</p>');
+  const suelta = conAlgo(E.registro) && !E.nube; // la que no cupo en la cuenta
+  const n = misCocinas.length;
+  const cuantas = !n && !suelta ? '' : `<p>${n > d.max ? `Tienes ${n}. Ahora el máximo es ${d.max}: las tuyas siguen aquí, pero para empezar otra borra las que no uses.` : `Tienes ${n} de ${d.max}.${n === d.max ? ' Para empezar otra, borra una.' : ''}`}</p>`;
+  const borrador = suelta ? `<div class="fila-cocina"><div><b>${h(E.registro.negocio.nombre || 'Sin nombre')}</b><span class="peq">Solo en este celular, sin guardar</span></div><div class="acc"><button class="btn sec chico" data-a="volver-cocina">Seguir</button><button class="btn sec chico" data-a="borrar-cocina" data-id="">Borrar</button></div></div>` : '';
+  caja.innerHTML = cuantas + borrador + (n
+    ? misCocinas.map((c) => `<div class="fila-cocina"><div><b>${h(c.registro.negocio.nombre || 'Sin nombre')}</b><span class="peq">${c.slug ? h(c.url.replace(/^https?:\/\//, '')) : 'Todavía sin enlace'}</span></div><div class="acc"><button class="btn sec chico" data-a="abrir-cocina" data-id="${h(c.id)}">${c.id === E.cocinaId ? 'Seguir' : 'Abrir'}</button><button class="btn sec chico" data-a="borrar-cocina" data-id="${h(c.id)}" aria-label="Borrar ${h(c.registro.negocio.nombre || 'esta cocina')}">Borrar</button></div></div>`).join('')
+    : suelta ? '' : '<p class="peq">Todavía no tienes cocinas guardadas.</p>');
   if (!misCocinas.length) return;
   document.getElementById('permisos').hidden = false;
   if (misCocinas.length > 1) document.getElementById('de-cual').innerHTML = `<label class="campo"><span>¿Para cuál cocina?</span><select id="cocina-permisos">${misCocinas.map((c) => `<option value="${h(c.id)}">${h(c.registro.negocio.nombre || 'Sin nombre')}</option>`).join('')}</select></label>`;
@@ -907,6 +944,12 @@ async function entender() {
   vistaTrabajando(PASOS_ENTENDER);
   const mio = ++turno;
   try {
+    if (!E.pendiente && !(await hayLugar())) {
+      if (mio !== turno) return;
+      E.fase = 'inicio';
+      guardar();
+      return render();
+    }
     const r = await llamarAgente({ accion: 'entender', relato });
     if (mio !== turno) return;
     // Si venía de un intento fallido, es la misma cocina; si no, es una nueva.
@@ -1170,13 +1213,25 @@ function tarjetaProducto(p, i) {
 }
 
 const ANTES = { 0: 'El mismo día', 1: '1 día antes', 2: '2 días antes', 3: '3 días antes', 4: '4 días antes', 6: '6 días antes', 8: '8 días antes', 15: '15 días antes', 30: '1 mes antes', 60: '2 meses antes' };
-const CIERRAN = { 0: 'Hasta que termina la venta', 1: 'Hasta 1 día antes', 2: 'Hasta 2 días antes', 3: 'Hasta 3 días antes', 5: 'Hasta 5 días antes', 7: 'Hasta una semana antes' };
+const CIERRAN = { fin: 'Al terminar la venta', 0: 'El mismo día', 1: '1 día antes', 2: '2 días antes', 3: '3 días antes', 5: '5 días antes', 7: 'Una semana antes' };
+/** Hasta cuándo acepta pedidos: al terminar la venta, o un día y una hora para que le dé tiempo de preparar. */
+function elegirCierre(h0) {
+  const v = h0.horaCierre ? String(h0.cierranAntes) : 'fin';
+  const claves = ['fin', ...[...new Set([...Object.keys(CIERRAN).filter((k) => k !== 'fin'), ...(v === 'fin' ? [] : [v])])].sort((a, b) => a - b)];
+  return `<div class="fila"><label class="campo"><span>Dejas de recibir</span><select data-cierre>${claves.map((k) => `<option value="${k}" ${k === v ? 'selected' : ''}>${CIERRAN[k] || `${k} días antes`}</option>`).join('')}</select></label>${v === 'fin' ? '' : campo('horario.horaCierre', 'Cierras a las', { tipo: 'time' })}</div>`;
+}
+function ponerCierre(h0, v) {
+  const n = v === 'fin' ? 0 : Number(v);
+  // Se propone una hora y ella la mueve: el mismo día, 2 horas antes de entregar.
+  const dosAntes = h0.abre > '02:00' ? `${String(Number(h0.abre.slice(0, 2)) - 2).padStart(2, '0')}${h0.abre.slice(2)}` : '12:00';
+  Object.assign(h0, { cierranAntes: n, horaCierre: v === 'fin' ? '' : n ? '20:00' : dosAntes });
+}
 /** Lista de opciones; si el dato guardado no está entre ellas (lo dijo hablando), se agrega. */
 function elegir(ruta, etiqueta, textos) {
   const v = getPath(E.registro, ruta);
   const n = Number(v);
   const claves = [...new Set([...Object.keys(textos).map(Number), n])].sort((x, y) => x - y);
-  return `<label class="campo"><span>${etiqueta}</span><select data-p="${ruta}" data-t="n">${claves.map((k) => `<option value="${k}" ${k === n ? 'selected' : ''}>${textos[k] || `${ruta.endsWith('cierranAntes') ? 'Hasta ' : ''}${k} días antes`}</option>`).join('')}</select></label>`;
+  return `<label class="campo"><span>${etiqueta}</span><select data-p="${ruta}" data-t="n">${claves.map((k) => `<option value="${k}" ${k === n ? 'selected' : ''}>${textos[k] || `${k} días antes`}</option>`).join('')}</select></label>`;
 }
 
 // El año solo estorba si la fecha está cerca.
@@ -1233,7 +1288,12 @@ function resumenVenta(horario) {
   const dia = dias[0]?.dia || siguiente?.dia;
   if (!dia) return 'Elige qué días vendes.';
   const v = ventanaPedidos(h0, dia);
-  return `Tu próxima venta es el <b>${fechaLarga(dia)}</b>. Te pueden pedir desde el <b>${momento(v.abre)}</b> hasta el <b>${momento(v.cierra).replace('11:59 pm', 'medianoche').replace('a las medianoche', 'a la medianoche')}</b>.`;
+  const mal = errorTanda(h0);
+  if (mal) return `⚠️ <b>${mal.texto}.</b>`;
+  return `<b>Tu próxima venta</b>
+    <ul class="etapas"><li><span>🛒</span><div><b>Te piden</b>${cuandoCorto(v.abre)}<br>a ${cuandoCorto(v.cierra)}</div></li>
+    ${v.cierra < `${dia}T${h0.abre}` ? '<li><span>🍳</span><div><b>Preparas</b>Ya no entran pedidos</div></li>' : ''}
+    <li><span>🛍️</span><div><b>Entregas</b>${diaClaro(dia)}<br>${horasTexto(h0)}</div></li></ul>`;
 }
 
 function pasoCuando(r) {
@@ -1262,8 +1322,8 @@ function pasoCuando(r) {
   <div class="tarjeta">
     <h3>¿Desde cuándo te pueden pedir? ${duda('ventana')}</h3>
     <div class="fila">${elegir('horario.diasAntes', 'Empiezas a recibir', ANTES)}${campo('horario.horaPedidos', 'A partir de las', { tipo: 'time' })}</div>
-    ${elegir('horario.cierranAntes', '¿Hasta cuándo aceptas?', CIERRAN)}
-    <p id="resumen-venta"></p>
+    ${elegirCierre(r.horario)}
+    <div class="tarjeta suave" id="resumen-venta"></div>
   </div>`}
   <div class="tarjeta" id="entrega">
     <h3>¿Cómo entregas?</h3>
@@ -1826,6 +1886,11 @@ app.addEventListener('change', (ev) => {
     el.value = ''; // para poder escoger la misma otra vez
     return void ponerFotoDe(el.dataset.foto, archivo);
   }
+  if (el.dataset?.cierre !== undefined) {
+    ponerCierre(E.registro.horario, el.value);
+    guardar();
+    render({ mantenerScroll: true });
+  }
   if (el.id === 'cocina-permisos') return void pedirPermisos();
   if (el.dataset?.color !== undefined) {
     E.registro.cartel.color = el.value;
@@ -1888,6 +1953,7 @@ document.addEventListener('click', async (ev) => {
       if (conAlgo(r) && !confirm('Vamos a llenar tu menú con lo que nos contaste. Se cambia lo que ya escribiste aquí. ¿Seguimos?')) return;
       return entender();
     case 'a-mano':
+      if (!(await hayLugar())) return;
       E.pendiente = false;
       empezarAMano();
       break;
@@ -1955,7 +2021,7 @@ document.addEventListener('click', async (ev) => {
     case 'salir': {
       if (!sesion.correoVerificado) return toast('Primero registra tu correo: sin él no podrías volver a entrar.');
       if (!confirm(`¿Salir en este celular? Para volver a entrar te mandamos un código a ${sesion.correo}.`)) return;
-      if (hayCambios() && !(await subirCocina())) return toast('Tienes cambios sin guardar. Revisa tu internet e intenta otra vez.');
+      if (hayCambios() && !(await subirCocina())) return toast(porQueNoSeGuardo());
       await api('/api/cuenta/salir', {}).catch(() => {});
       guardarSesion(null);
       E = inicial();
@@ -1969,8 +2035,33 @@ document.addEventListener('click', async (ev) => {
         E.fase = E.publicado ? 'resultados' : 'entrevista';
         break;
       }
-      if (hayCambios() && !(await subirCocina())) return toast('Tienes cambios sin guardar. Revisa tu internet e intenta otra vez.');
+      if (hayCambios() && !(await subirCocina())) return toast(porQueNoSeGuardo());
       return abrirCocina(c);
+    }
+    case 'borrar-cocina': {
+      const id = el.dataset.id;
+      const c = id ? misCocinas.find((x) => x.id === id) : { registro: r };
+      if (!c) return;
+      const nombre = c.registro.negocio.nombre || 'Sin nombre';
+      if (!confirm(`¿Borrar «${nombre}»? ${c.slug ? 'Se borran su menú, sus fotos y sus pedidos, y su enlace y su código QR dejan de servir.' : 'Se borra todo lo que escribiste en ella.'} No se puede recuperar.`)) return;
+      if (id) {
+        await subiendo; // que un guardado a medias no llegue después
+        let x = await api('/api/cocina/borrar', { id }).catch(() => ({ d: {} }));
+        if (x.d.activos) {
+          if (!confirm(`«${nombre}» tiene ${x.d.activos === 1 ? '1 pedido' : `${x.d.activos} pedidos`} sin entregar. Si la borras, ya no los vas a ver. ¿Borrarla de todos modos?`)) return;
+          x = await api('/api/cocina/borrar', { id, conPedidos: true }).catch(() => ({ d: {} }));
+        }
+        if (!x.ok) return toast(x.d.error || 'No se pudo borrar. Revisa tu internet.');
+      }
+      if (!id || id === E.cocinaId) {
+        clearTimeout(relojSubida);
+        E = { ...inicial(), fase: 'cuenta' };
+        guardarLocal();
+        pintarNube('');
+      }
+      sinLugar = false;
+      toast(`Se borró «${nombre}»`);
+      return render({ mantenerScroll: true });
     }
     case 'volver-cocina':
       E.fase = !E.registro ? 'inicio' : E.publicado || E.acciones.generar ? 'resultados' : 'entrevista';
@@ -2061,7 +2152,7 @@ document.addEventListener('click', async (ev) => {
       r.pedido.efectivo = r.pedido.efectivo === el.dataset.v ? '' : el.dataset.v;
       break;
     case 'tipo':
-      Object.assign(r.horario, { tipo: el.dataset.v, diasAntes: null, cierranAntes: null });
+      Object.assign(r.horario, { tipo: el.dataset.v, diasAntes: null, cierranAntes: null, horaCierre: '' });
       break;
     case 'destacar': {
       const p = r.productos[el.dataset.i];
@@ -2144,8 +2235,9 @@ document.addEventListener('click', async (ev) => {
       E.paso = 1;
       break;
     case 'nuevo':
+      if (!(await hayLugar())) return;
       if (!confirm(seGuarda() ? '¿Empezar otra cocina? Esta queda guardada en tu cuenta.' : '¿Empezar otra cocina? Se borrará este borrador de este celular.')) return;
-      if (hayCambios() && !(await subirCocina())) return toast('Tienes cambios sin guardar. Revisa tu internet e intenta otra vez.');
+      if (hayCambios() && !(await subirCocina())) return toast(porQueNoSeGuardo());
       E = inicial();
       pintarNube('');
       break;

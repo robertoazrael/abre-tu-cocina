@@ -136,9 +136,10 @@ table.desglose tr.total td { font-weight: 800; border-bottom: 0; }
 .rango { width: 100%; accent-color: var(--chile); }
 
 /* Resultados */
-.pestanas { display: flex; gap: 6px; overflow-x: auto; padding: 2px 0 10px; margin: 0 -16px 8px; padding-left: 16px; scrollbar-width: none; position: sticky; top: 53px; background: var(--masa); z-index: 5; }
-.pestanas::-webkit-scrollbar { display: none; }
-.pestanas button { flex: none; border: 1.5px solid var(--borde); background: #fff; padding: 9px 13px; border-radius: 99px; font-weight: 700; font-size: 16px; cursor: pointer; }
+/* Todas a la vista, en dos renglones: si hay que deslizar, nadie las encuentra. */
+.pestanas { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; margin: 4px 0 14px; }
+.pestanas button:nth-child(n + 4) { grid-column: span 3; }
+.pestanas button { grid-column: span 2; min-height: 48px; border: 1.5px solid var(--borde); background: #fff; padding: 8px 4px; border-radius: 99px; font-weight: 700; font-size: 16px; cursor: pointer; }
 .pestanas button[aria-selected='true'] { background: var(--tinta); color: #fff; border-color: var(--tinta); }
 .exito { background: var(--nopal); color: #fff; border-radius: var(--radio); padding: 16px; margin-bottom: 14px; }
 .exito h2 { color: #fff; }
@@ -256,6 +257,8 @@ button.pastilla { border: 0; cursor: pointer; min-height: 32px; padding: 4px 12p
 input.codigo { font-size: 30px; font-weight: 800; letter-spacing: 10px; text-align: center; }
 .correo { overflow-wrap: anywhere; }
 .fila-cocina { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 0; border-top: 1px solid var(--borde); }
+.fila-cocina > div:first-child { min-width: 0; }
+.fila-cocina .acc { display: flex; flex: none; gap: 8px; }
 .fila-cocina span { display: block; overflow-wrap: anywhere; }
 /* Precio: primero lo importante */
 .numeros { display: flex; gap: 10px; margin: 8px 0; }
@@ -407,3 +410,11 @@ dialog.guia::backdrop { background: none; }
 .ventana .btn.prim + form { margin-top: 10px; }
 .copiable.llave { overflow-wrap: anywhere; user-select: all; }
 .pasos-guia .copiable { margin: 8px 0; overflow-wrap: anywhere; }
+
+/* Pasos de cada pedido: lo hecho en verde, lo de ahora marcado, lo que falta en gris */
+.pt-pasos { list-style: none; display: flex; gap: 4px; margin: 10px 0; padding: 0; }
+.pt-pasos li { flex: 1; text-align: center; font-size: 20px; padding: 6px 2px; border-radius: 10px; background: #f1efe9; opacity: .5; position: relative; }
+.pt-pasos small { display: block; font-size: 13px; font-weight: 700; }
+.pt-pasos li.hecho { background: var(--ok-bg); color: var(--nopal); opacity: 1; }
+.pt-pasos li.ahora { background: #fff; opacity: 1; outline: 2px solid var(--nopal); }
+.pt-sig { margin: 4px 0 6px; font-size: 14px; font-weight: 700; color: #6b6458; }

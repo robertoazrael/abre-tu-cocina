@@ -103,3 +103,22 @@ test('por tandas: avisa si las fechas no cuadran', () => {
   assert.match(errorTanda(tanda({ hasta: '2027-01-16', repite: 'semana' })).texto, /dura más/);
   assert.equal(errorTanda(tanda({ repite: 'mes' })), null);
 });
+
+test('días fijos: cierra los pedidos a una hora y entrega después', () => {
+  const cocinero = completarHorario({ tipo: 'semanal', dias: ['sábado'], abre: '18:00', cierra: '20:00', diasAntes: 0, horaPedidos: '08:00', cierranAntes: 0, horaCierre: '16:00' });
+  assert.deepEqual(completarHorario(cocinero), cocinero);
+  const dia = diasParaPedir(cocinero, '2026-12-19T15:59').dias[0];
+  assert.deepEqual([dia.dia, dia.abierto, dia.cierra, dia.horas[0]], ['2026-12-19', true, '2026-12-19T16:00', '18:00']);
+  assert.equal(diasParaPedir(cocinero, '2026-12-19T16:00').dias[0].dia, '2026-12-26', 'a las 4 ya no entra ninguno para hoy');
+  assert.equal(textoHorario(cocinero), 'Sábado · 6 a 8 pm · Pide antes de las 4 pm');
+  assert.equal(textoHorario({ ...cocinero, horaCierre: '' }), 'Sábado · 6 a 8 pm');
+  assert.equal(textoHorario({ ...cocinero, cierranAntes: 1, horaCierre: '20:00' }), 'Sábado · 6 a 8 pm · Pide hasta 1 día antes, 8 pm');
+  // Sin hora: igual que siempre.
+  assert.equal(diasParaPedir({ ...cocinero, horaCierre: '' }, '2026-12-19T17:00').dias[0].dia, '2026-12-19');
+  assert.equal(completarHorario(sabados({ cierranAntes: 1 })).horaCierre, '23:59');
+  assert.equal(errorTanda(cocinero), null);
+  assert.equal(errorTanda({ ...cocinero, horaCierre: '07:00' }).campo, 'horario.horaCierre');
+  // Nunca después de terminar la venta, y de noche la 1 am es del día siguiente.
+  assert.equal(diasParaPedir({ ...cocinero, horaCierre: '22:00' }, '2026-12-19T12:00').dias[0].cierra, '2026-12-19T20:00');
+  assert.equal(diasParaPedir({ ...cocinero, cierra: '02:00', horaCierre: '01:00' }, '2026-12-19T12:00').dias[0].cierra, '2026-12-20T01:00');
+});

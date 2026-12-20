@@ -4,7 +4,7 @@
 import { analizarProducto, esNumero } from './costos.js';
 import { soloDigitos, clabeValida, bancoDeClabe } from './clabe.js';
 import { esColor, legible, mezclar } from './color.js';
-import { completarHorario, horasTexto, fechaTexto, apartarTexto, ahoraEn, porTanda, tandaVigente, errorTanda, fechaCorta, CADA } from './ventas.js';
+import { completarHorario, horasTexto, fechaTexto, apartarTexto, ahoraEn, porTanda, tandaVigente, errorTanda, fechaCorta, hora12, CADA } from './ventas.js';
 
 export const DIAS = ['lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado', 'domingo'];
 export const CANALES = ['whatsapp', 'instagram', 'facebook', 'telefono', 'otro'];
@@ -54,8 +54,8 @@ function normalizarDia(d) {
 export function registroVacio() {
   return {
     negocio: { nombre: '', lema: '', zona: '', logo: '' },
-    // abre/cierra: hora de venta · desde/hasta: fechas de temporada · los pedidos abren `diasAntes` a las `horaPedidos` (ventas.js)
-    horario: { tipo: 'semanal', dias: [], horas: '', fecha: '', apartarHasta: '', abre: '', cierra: '', desde: '', hasta: '', diasAntes: null, horaPedidos: '08:00', cierranAntes: null, zonaHoraria: '', pedidosAbren: '', pedidosCierran: '', repite: '', domAbre: '', domCierra: '' },
+    // abre/cierra: hora de venta · desde/hasta: fechas de temporada · los pedidos abren `diasAntes` a las `horaPedidos` y cierran `cierranAntes` días antes a las `horaCierre` (ventas.js)
+    horario: { tipo: 'semanal', dias: [], horas: '', fecha: '', apartarHasta: '', abre: '', cierra: '', desde: '', hasta: '', diasAntes: null, horaPedidos: '08:00', cierranAntes: null, horaCierre: '', zonaHoraria: '', pedidosAbren: '', pedidosCierran: '', repite: '', domAbre: '', domCierra: '' },
     entrega: { recoger: true, domicilio: false, costoEnvio: null, notaEntrega: '' },
     pedido: { canal: 'whatsapp', contacto: '', anticipacion: '', pagos: ['efectivo'], efectivo: '', transferencia: { clabe: '', banco: '', titular: '' } },
     productos: [],
@@ -100,7 +100,7 @@ function soloEmoji(v) {
   return m ? m[0] : '';
 }
 
-const camposVenta = (h) => ({ abre: h.abre, cierra: h.cierra, desde: h.desde, hasta: h.hasta, diasAntes: h.diasAntes, horaPedidos: h.horaPedidos, cierranAntes: h.cierranAntes, zonaHoraria: h.zonaHoraria, pedidosAbren: h.pedidosAbren, pedidosCierran: h.pedidosCierran, repite: h.repite, domAbre: h.domAbre, domCierra: h.domCierra });
+const camposVenta = (h) => ({ abre: h.abre, cierra: h.cierra, desde: h.desde, hasta: h.hasta, diasAntes: h.diasAntes, horaPedidos: h.horaPedidos, cierranAntes: h.cierranAntes, horaCierre: h.horaCierre, zonaHoraria: h.zonaHoraria, pedidosAbren: h.pedidosAbren, pedidosCierran: h.pedidosCierran, repite: h.repite, domAbre: h.domAbre, domCierra: h.domCierra });
 
 /** Devuelve { registro, errores } — errores describe lo que se descartó o corrigió. */
 export function normalizarRegistro(raw) {
@@ -282,7 +282,11 @@ export function textoHorario(h0, ahora = ahoraEn(h0.zonaHoraria)) {
   if (d.length === 7) dias = 'Todos los días';
   else if (d.length === 1) dias = cap(d[0]);
   else if (d.length > 1) dias = cap(d.slice(0, -1).join(', ')) + ' y ' + d[d.length - 1];
-  return [dias, horasTexto(h)].filter(Boolean).join(' · ');
+  // Si deja de recibir antes de la venta, el cliente tiene que saberlo.
+  const c = h.horaCierre;
+  const n = h.cierranAntes;
+  const pide = !c ? '' : n > 0 ? `Pide hasta ${n} día${n > 1 ? 's' : ''} antes${c === '23:59' ? '' : `, ${hora12(c)}`}` : `Pide antes de la${/^(01|13):/.test(c) ? '' : 's'} ${hora12(c)}`;
+  return [dias, horasTexto(h), pide].filter(Boolean).join(' · ');
 }
 
 export function textoEntrega(reg) {

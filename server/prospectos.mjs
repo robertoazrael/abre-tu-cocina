@@ -183,6 +183,9 @@ const agregarA = (campo) => (cuenta, id) =>
   cambiar('prospectos', cuenta, (p) => ((p[campo] || []).includes(id) ? null : { ...p, [campo]: [...(p[campo] || []), id].slice(-20) }));
 export const anotarMenu = agregarA('menus');
 export const anotarCocina = agregarA('cocinasIds');
+/** Al borrar una cocina deja de contar, ella y su enlace. */
+export const quitarCocina = (cuenta, id, slug) =>
+  cambiar('prospectos', cuenta, (p) => ({ ...p, cocinasIds: (p.cocinasIds || []).filter((x) => x !== id), menus: (p.menus || []).filter((x) => x !== slug) }));
 
 /** CSV para Roberto (se abre en Excel o Google Sheets). */
 export async function exportarCSV() {
