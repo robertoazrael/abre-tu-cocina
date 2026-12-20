@@ -37,7 +37,7 @@ import {
   entrarConLlave, salir, sesion, cerrarOtras, actualizarCuenta, datosCuenta, normalizarWhatsApp, quedanCocinas, contarCocina, exportarCSV, LIMITE_COCINAS,
 } from './prospectos.mjs';
 import { pedirCodigo, entrarConCodigo, entrarConEnlace, registrarConPase, pedirCambioCorreo, confirmarCambioCorreo, pedirAyuda, cambiarPorSoporte, quitarCambio } from './acceso.mjs';
-import { misCocinas, guardarCocina, publicarCocina, cambiarContacto } from './cocinas.mjs';
+import { misCocinas, guardarCocina, publicarCocina, cambiarContacto, borrarCocina, MAX_COCINAS } from './cocinas.mjs';
 import { recibirPedido, recibirComprobante, avisarmeDe, verComprobante, verPedido, estadoPuesto, recibePedidos, pendientesPorCocina, verPuesto, accionPuesto } from './pedidos.mjs';
 import { menuAlDia } from '../public/lib/esquema.js';
 import { subirFoto, verFoto, baseFotos } from './fotos.mjs';
@@ -241,10 +241,14 @@ export async function manejar(req, { ip = 'local', plantilla, sitio } = {}) {
     }
 
     // ---------- Cocinas guardadas en la cuenta ----------
-    if (ruta === '/api/cocinas' || ruta === '/api/cocina') {
+    if (['/api/cocinas', '/api/cocina', '/api/cocina/borrar'].includes(ruta)) {
       const s = await sesion(token);
       if (!s) return json(401, { error: 'Entra de nuevo con tu correo.', registro: true });
-      if (ruta === '/api/cocinas' && req.method === 'GET') return json(200, { ok: true, cocinas: (await misCocinas(s)).map((c) => ({ ...c, url: c.slug ? `${url.origin}/m/${c.slug}` : null })) });
+      if (ruta === '/api/cocinas' && req.method === 'GET') return json(200, { ok: true, max: MAX_COCINAS, cocinas: (await misCocinas(s)).map((c) => ({ ...c, url: c.slug ? `${url.origin}/m/${c.slug}` : null })) });
+      if (ruta === '/api/cocina/borrar' && req.method === 'POST') {
+        const r = await borrarCocina(s, (await leerJSON(req)) || {});
+        return json(r.ok ? 200 : r.status, r);
+      }
       if (ruta !== '/api/cocina' || req.method !== 'POST') return json(405, { error: 'Método no permitido' });
       if (!limitar(s.clave, guardadosPorCuenta, 300)) return json(429, { error: 'Vas muy rápido. Espera unos minutos.' });
       const r = await guardarCocina(s, (await leerJSON(req)) || {}, huellaDispositivo(req.headers.get('x-dispositivo')));

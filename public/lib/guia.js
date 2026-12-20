@@ -32,7 +32,7 @@ export const GUIAS = {
   resultados: [
     ['[data-a="ver-pedidos"]', 'Aquí te llegan los pedidos. Entra desde cualquier celular con tu correo.'],
     ['.compartir', 'Manda tu menú por WhatsApp. De ahí te piden.'],
-    ['.pestanas', 'Desliza para ver tu cartel, tus cuentas y consejos para vender.'],
+    ['.pestanas', 'Toca para ver tu cartel, tus cuentas y consejos para vender.'],
     ['[data-a="editar"]', 'Aquí cambias precios, fotos, fechas y todo lo demás. Tu menú se actualiza solo.'],
   ],
   puesto: [

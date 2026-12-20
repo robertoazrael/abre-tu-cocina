@@ -92,6 +92,8 @@ test('el asistente cambia el precio y el menú se entera', async () => {
   assert.equal((await menu()).productos.find((p) => p.id === 'agua').destacado, 'dia');
   await bot('/existencias', { idempotency: orden(), producto: 'agua', quedan: 0 });
   assert.equal((await llamar(`/m/${slug}/estado`)).d.quedan.Agua, 0);
+  assert.equal((await bot('/menu')).d.quedan.Agua, 0, 'el asistente ve cuántos quedan al leer el menú');
+  assert.equal((await bot('/pedidos')).d.quedan.Agua, 0);
 });
 
 test('al quitar el permiso, la llave deja de servir', async () => {

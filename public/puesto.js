@@ -8,7 +8,6 @@ import { hora12, fechaLarga, momento, ahoraEn, porTanda, proximasTandas, tandaVi
 const CADA_MS = 8000;
 const h = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const ORDEN = { nuevo: 0, por_pagar: 1, confirmado: 2, listo: 3, entregado: 4, cancelado: 5 };
-const NOMBRE = { nuevo: 'Por aceptar', por_pagar: 'Falta su pago', confirmado: 'Confirmado', listo: 'Ya está', entregado: 'Entregado', cancelado: 'Cancelado' };
 // El paso anterior. Con transferencia, antes de «confirmado» está «falta su pago».
 const antesDe = (p) => ({ por_pagar: 'nuevo', confirmado: p.pago === 'transferencia' ? 'por_pagar' : 'nuevo', listo: 'confirmado', entregado: 'listo', cancelado: 'nuevo' })[p.estado];
 const porRevisar = (p) => Boolean(p.comprobante && !p.pagado && p.estado !== 'cancelado');
@@ -152,14 +151,23 @@ function pintar() {
     ${P.cortes.length ? `<div class="tarjeta" style="margin-top:14px"><h3>📒 Días cerrados</h3>${P.cortes.map((c) => `<button class="pt-corte" data-pt="corte" data-id="${c.id}"><span>${h(tituloCorte(c))}<small>${c.lista.length} pedido${c.lista.length === 1 ? '' : 's'}${c.pendiente ? ` · te deben ${mxn(c.pendiente)}` : ''}</small></span><b>${mxn(c.vendido)}</b></button>`).join('')}</div>` : ''}`;
 }
 
+// En qué paso va cada pedido. «Falta su pago» es parte de «Aceptado»: el pago se ve en la etiqueta.
+const PASOS = [['📩', 'Llegó'], ['✅', 'Aceptado'], ['🍳', 'Listo'], ['🛍️', 'Entregado']];
+const PASO = { nuevo: 0, por_pagar: 1, confirmado: 1, listo: 2, entregado: 3 };
+function pasosDe(p) {
+  const n = PASO[p.estado];
+  if (n === undefined) return '';
+  return `<ol class="pt-pasos" aria-label="Va en: ${PASOS[n][1]}">${PASOS.map(([i, t], k) => `<li class="${k < n ? 'hecho' : k === n ? 'ahora' : ''}"${k === n ? ' aria-current="step"' : ''}>${i}<small>${t}</small></li>`).join('')}</ol>`;
+}
+
 function tarjeta(p) {
   const b = (pt, texto, clase = 'prim', extra = '') => `<button class="btn ${clase}" data-pt="${pt}" data-id="${p.id}" ${extra}>${texto}</button>`;
   const estado = (e, texto, clase, pagado) => b('estado', texto, clase, `data-v="${e}"${pagado === undefined ? '' : ` data-pagado="${pagado}"`}`);
   const pasos = {
     nuevo: estado(p.pago === 'transferencia' && !p.pagado ? 'por_pagar' : 'confirmado', '✓ Sí puedo') + b('no-puedo', 'No puedo', 'sec'),
     por_pagar: porRevisar(p) ? '' : estado('confirmado', '✓ Ya me pagó', 'prim', true) + estado('confirmado', 'Fiárselo', 'sec'),
-    confirmado: estado('listo', '✓ Ya está'),
-    listo: p.pagado ? estado('entregado', '✓ Entregado') : estado('entregado', '✓ Entregado y pagado', 'prim', true) + estado('entregado', 'Me lo debe', 'sec'),
+    confirmado: estado('listo', '🍳 Ya está listo'),
+    listo: p.pagado ? estado('entregado', '🛍️ Ya lo entregué') : estado('entregado', '✓ Entregado y pagado', 'prim', true) + estado('entregado', 'Me lo debe', 'sec'),
     entregado: p.pagado ? '' : b('pagado', '💵 Ya me pagó', 'sec'),
     cancelado: '',
   }[p.estado];
@@ -168,8 +176,11 @@ function tarjeta(p) {
     antesDe(p) ? `<button class="btn-txt" data-pt="estado" data-id="${p.id}" data-v="${antesDe(p)}">↩ Regresar</button>` : '',
     ['por_pagar', 'confirmado', 'listo'].includes(p.estado) ? `<button class="btn-txt" data-pt="no-puedo" data-id="${p.id}">Cancelar</button>` : '',
   ].join('');
+  // Arriba va lo que ella tiene que mirar: si falta aceptarlo o cobrarlo. Los pasos van en la línea.
+  const etiqueta = porRevisar(p) ? ['perdida', 'Revisa su pago'] : p.estado === 'nuevo' ? ['perdida', 'Por aceptar'] : p.estado === 'cancelado' ? ['parcial', 'Cancelado'] : p.pagado ? ['completo', 'Pagado ✓'] : ['parcial', p.estado === 'por_pagar' ? 'Falta su pago' : 'Falta cobrar'];
   return `<article class="tarjeta pedido ${p.estado}">
-    <div class="pt-top"><b>#${p.folio} · ${h(p.nombre)}</b><span class="estado ${porAtender(p) ? 'perdida' : p.estado === 'listo' ? 'completo' : 'parcial'}">${porRevisar(p) ? 'Revisa su pago' : NOMBRE[p.estado]}</span></div>
+    <div class="pt-top"><b>#${p.folio} · ${h(p.nombre)}</b><span class="estado ${etiqueta[0]}">${etiqueta[1]}</span></div>
+    ${pasosDe(p)}
     <ul class="pt-items">${p.items.map((i) => `<li><b>${i.cant}</b> ${h(i.nombre)}</li>`).join('')}</ul>
     <p class="pt-datos">${p.modo === 'domicilio' ? `🛵 A domicilio${p.dir ? `: <b>${h(p.dir)}</b>` : ''}` : '🛍️ Pasa a recoger'}${p.hora ? `<br>🕐 ${h(hora12(p.hora))}` : ''}${p.notas ? `<br>📝 ${h(p.notas)}` : ''}<br>💵 <b>${mxn(p.total)}</b> · ${p.pagado ? '<b class="pt-ok">Pagado ✓</b>' : `${h(p.pago)}${p.billete ? `, paga con ${h(p.billete)}` : ''}`}</p>
     ${p.estado === 'nuevo' && p.abre ? `<p class="peq">Pidió antes de que abrieras. Le dijimos que le contestas a partir del ${h(momento(p.abre))}.</p>` : ''}
@@ -179,7 +190,7 @@ function tarjeta(p) {
       <div class="pt-botones">${p.estado === 'por_pagar' ? estado('confirmado', '✓ Sí me llegó', 'prim', true) : b('pagado', '✓ Sí me llegó')}${b('no-llego', 'No me ha llegado', 'sec')}</div></div>` : ''}
     ${p.motivo ? `<p class="peq">Le dijiste: «${h(p.motivo)}»</p>` : ''}
     ${p.pagoRechazado && !p.pagado ? '<p class="peq">Le avisamos que su pago no te ha llegado.</p>' : ''}
-    ${pasos ? `<div class="pt-botones">${pasos}</div>` : ''}
+    ${pasos ? `${p.estado === 'entregado' ? '' : '<p class="pt-sig">Siguiente paso</p>'}<div class="pt-botones">${pasos}</div>` : ''}
     ${p.tel && p.estado !== 'nuevo' && !(p.estado === 'entregado' && p.pagado) ? `<a class="btn verde chico ancho" target="_blank" rel="noopener" href="https://wa.me/${p.tel}?text=${encodeURIComponent(mensaje(p))}">💬 Avisarle a ${h(p.nombre.split(' ')[0])}</a>` : ''}
     ${suelto ? `<div class="pt-sueltos">${suelto}</div>` : ''}
   </article>`;

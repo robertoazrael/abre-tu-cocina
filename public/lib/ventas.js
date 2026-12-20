@@ -125,6 +125,8 @@ export function completarHorario(h = {}, hoy = ahoraEn(h.zonaHoraria).slice(0, 1
   s.repite = temporada && CADA[h.repite] ? h.repite : '';
   const otro = esHora(h.domAbre) && esHora(h.domCierra) && h.domAbre < h.domCierra;
   Object.assign(s, { domAbre: otro ? h.domAbre : '', domCierra: otro ? h.domCierra : '' });
+  // Días fijos: a qué hora deja de recibir. Vacía = hasta que termina la venta.
+  s.horaCierre = temporada ? '' : esHora(h.horaCierre) ? h.horaCierre : s.cierranAntes > 0 ? '23:59' : '';
   s.apartarHasta = apartarTexto(s);
   return s;
 }
@@ -177,6 +179,10 @@ export function etapaDe(h, ahora) {
 }
 /** Qué impide usar estas fechas, o null. */
 export function errorTanda(h) {
+  if (h.tipo !== 'temporada' && h.horaCierre) {
+    const v = ventanaPedidos(h, '2027-01-09'); // cualquier día: la regla es la misma
+    if (v.cierra <= v.abre) return { campo: 'horario.horaCierre', texto: 'Los pedidos cierran antes de abrir. Cambia la hora o empieza a recibir un día antes' };
+  }
   if (!porTanda(h)) return null;
   if (h.pedidosCierran <= h.pedidosAbren) return { campo: 'horario.pedidosCierran', texto: 'Los pedidos deben cerrar después de que abren' };
   if (h.pedidosCierran > finDe(h)) return { campo: 'horario.pedidosCierran', texto: 'Cierra los pedidos antes de tu entrega' };
@@ -192,9 +198,13 @@ const deMinutos = (m) => new Date(m * 6e4).toISOString().slice(0, 16);
 export function ventanaPedidos(h, dia) {
   if (porTanda(h)) return { abre: h.pedidosAbren, cierra: h.pedidosCierran };
   const deNoche = h.abre && h.cierra && h.cierra <= h.abre; // vende de 6 pm a 1 am
+  const fin = `${deNoche ? sumarDias(dia, 1) : dia}T${h.cierra || '23:59'}`;
+  let cierra = fin;
+  if (h.cierranAntes > 0) cierra = `${sumarDias(dia, -h.cierranAntes)}T${h.horaCierre || '23:59'}`;
+  else if (h.horaCierre) cierra = [fin, `${deNoche && h.horaCierre <= h.cierra ? sumarDias(dia, 1) : dia}T${h.horaCierre}`].sort()[0];
   return {
     abre: `${sumarDias(dia, -h.diasAntes)}T${h.diasAntes === 0 && h.abre && h.horaPedidos > h.abre ? h.abre : h.horaPedidos}`,
-    cierra: h.cierranAntes > 0 ? `${sumarDias(dia, -h.cierranAntes)}T23:59` : `${deNoche ? sumarDias(dia, 1) : dia}T${h.cierra || '23:59'}`,
+    cierra,
   };
 }
 
@@ -229,7 +239,7 @@ export function diasParaPedir(horario, ahora) {
   const conHoras = (dia, t) => ({ dia, ...ventanaPedidos(t, dia), horas: horasDe(h.abre, h.cierra, dia, ahora), ...(h.domAbre ? { horasDomicilio: horasDe(h.domAbre, h.domCierra, dia, ahora) } : {}) });
   const vivos = posibles.map(([dia, t]) => conHoras(dia, t)).filter((x) => x.cierra > ahora && (x.horas.length || x.horasDomicilio?.length || !h.abre || !h.cierra));
   const tanda = porTanda(h);
-  const ver = ({ dia, abre, cierra, horas, horasDomicilio }) => ({ dia, abre, horas, abierto: abre <= ahora, ...(horasDomicilio ? { horasDomicilio } : {}), ...(tanda ? { cierra } : {}) });
+  const ver = ({ dia, abre, cierra, horas, horasDomicilio }) => ({ dia, abre, horas, abierto: abre <= ahora, ...(horasDomicilio ? { horasDomicilio } : {}), ...(tanda || h.horaCierre ? { cierra } : {}) });
   const abiertos = vivos.filter((x) => x.abre <= ahora).slice(0, 10);
   if (abiertos.length) return { dias: abiertos.map(ver), siguiente: null };
   const sig = vivos[0];
