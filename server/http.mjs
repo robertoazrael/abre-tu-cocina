@@ -25,6 +25,7 @@
 //   *    /api/v1/…              lo que usa el asistente con su llave (server/asistentes.mjs)
 //   GET  /api/resumen           cifras anónimas: registros, cocinas, menús y qué venden (sin contactos)
 //   GET  /api/prospectos?clave= CSV de prospectos para el dueño del proyecto (CLAVE_ADMIN)
+//   *    /api/admin/…           panel de administración (server/admin.mjs, encabezado x-admin)
 //   GET  /m/<nombre>            menú publicado (HTML)
 //   GET  /m/<nombre>/menu.json  menú publicado en JSON (formato abre-tu-cocina/menu)
 //
@@ -44,6 +45,7 @@ import { subirFoto, verFoto, baseFotos } from './fotos.mjs';
 import { permisos, permisoDe, atenderAsistente, especificacion } from './asistentes.mjs';
 import { llavePublica } from './avisos.mjs';
 import { publicar, obtenerFicha, htmlMenu, huellaDispositivo, resumen } from './menus.mjs';
+import { pedirCodigoAdmin, entrarAdmin, sesionAdmin, salirAdmin, buscar, verCuenta, borrarCocinaAdmin, borrarCuentaAdmin, numeros, verBitacora } from './admin.mjs';
 
 const VENTANA_MS = 10 * 60 * 1000;
 const POR_IP = Number(process.env.LIMITE_POR_IP || 20); // solicitudes con IA por IP cada 10 min
@@ -71,6 +73,7 @@ const pedidosPorIp = new Map();
 const pedidosPorMenu = new Map();
 const fotosPorCuenta = new Map();
 const porAsistente = new Map();
+const adminPorIp = new Map();
 
 function esAdmin(dada) {
   const clave = process.env.CLAVE_ADMIN;
@@ -274,6 +277,31 @@ export async function manejar(req, { ip = 'local', plantilla, sitio } = {}) {
       }
       if (!r.ok) return json(r.status || 400, { error: r.error, pendientes: r.pendientes });
       return json(200, { ok: true, slug: r.slug, url: `${url.origin}/m/${r.slug}` });
+    }
+
+    // ---------- Panel de administración (solo los correos de ADMIN_CORREOS) ----------
+    if (ruta.startsWith('/api/admin/')) {
+      const que = ruta.slice(11);
+      if (req.method === 'POST' && (que === 'codigo' || que === 'entrar')) {
+        if (!limitar(ip, adminPorIp, 10)) return json(429, { error: 'Demasiados intentos. Espera 10 minutos.' });
+        const e = await leerJSON(req);
+        return json(200, que === 'codigo' ? await pedirCodigoAdmin(e) : await entrarAdmin(e));
+      }
+      const a = await sesionAdmin(req.headers.get('x-admin'));
+      if (!a) return json(401, { error: 'Entra de nuevo.', entrar: true });
+      if (req.method === 'GET') {
+        if (que === 'yo') return json(200, { ok: true, correo: a.correo });
+        if (que === 'numeros') return json(200, await numeros());
+        if (que === 'buscar') return json(200, await buscar(url.searchParams.get('q')));
+        if (que === 'cuenta') return json(200, await verCuenta(url.searchParams.get('id')));
+        if (que === 'bitacora') return json(200, await verBitacora(url.searchParams.get('q')));
+      }
+      if (req.method === 'POST') {
+        if (que === 'salir') return json(200, { ok: true, hecho: (await salirAdmin(a), true) });
+        if (que === 'borrar-cocina') return json(200, await borrarCocinaAdmin(a, (await leerJSON(req)) || {}));
+        if (que === 'borrar-cuenta') return json(200, await borrarCuentaAdmin(a, (await leerJSON(req)) || {}));
+      }
+      return json(404, { error: 'No encontrado' });
     }
 
     // ---------- Soporte: cambiar el correo de quien perdió el suyo (solo el dueño del proyecto) ----------

@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="es-MX">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>Administración · Abre tu Cocina</title>
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🔧</text></svg>" />
+    <link rel="stylesheet" href="/admin.css" />
+  </head>
+  <body>
+    <header class="barra">
+      <b>🍲 Abre tu Cocina · Administración</b>
+      <span class="esp"></span>
+      <span id="yo" class="tenue"></span>
+      <button id="salir" class="btn chico" hidden>Salir</button>
+    </header>
+
+    <main>
+      <section id="entrar" class="tarjeta angosta" hidden>
+        <h1>Entrar</h1>
+        <form id="f-correo">
+          <label>Correo de administración <input id="correo" type="email" autocomplete="email" required /></label>
+          <button class="btn prim">Mandarme el código</button>
+        </form>
+        <form id="f-codigo" hidden>
+          <p>Si ese correo es de administración, ya te llegó un código de 6 números.</p>
+          <label>Código <input id="codigo" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required /></label>
+          <button class="btn prim">Entrar</button>
+          <button type="button" id="otro-correo" class="btn">Usar otro correo</button>
+        </form>
+        <p id="e-entrar" class="error" role="alert"></p>
+      </section>
+
+      <section id="panel" hidden>
+        <nav class="pestanas" role="tablist">
+          <button data-p="numeros" class="activa">Números</button>
+          <button data-p="buscar">Buscar y borrar</button>
+          <button data-p="bitacora">Bitácora</button>
+        </nav>
+
+        <div id="p-numeros"></div>
+
+        <div id="p-buscar" hidden>
+          <form id="f-buscar" class="fila">
+            <input id="q" placeholder="Correo, WhatsApp, nombre o enlace de su menú" autocomplete="off" />
+            <button class="btn prim">Buscar</button>
+          </form>
+          <p id="e-buscar" class="error" role="alert"></p>
+          <div id="resultados"></div>
+          <div id="detalle"></div>
+        </div>
+
+        <div id="p-bitacora" hidden>
+          <form id="f-bitacora" class="fila">
+            <input id="qb" placeholder="Comprobar un borrado: correo o WhatsApp (o cualquier texto)" autocomplete="off" />
+            <button class="btn">Buscar</button>
+          </form>
+          <div id="bitacora"></div>
+        </div>
+      </section>
+    </main>
+
+    <dialog id="confirmar">
+      <form method="dialog">
+        <h2 id="c-titulo"></h2>
+        <p id="c-texto"></p>
+        <label>Motivo (queda en la bitácora) <input id="c-motivo" placeholder="Ej. pidió borrado por correo el 20 dic" /></label>
+        <label>Para confirmar escribe <b id="c-palabra"></b> <input id="c-escribe" autocomplete="off" /></label>
+        <p id="c-error" class="error" role="alert"></p>
+        <div class="fila">
+          <button value="no" class="btn">Cancelar</button>
+          <button value="si" id="c-si" class="btn peligro" disabled>Borrar para siempre</button>
+        </div>
+      </form>
+    </dialog>
+
+    <script type="module" src="/admin.js"></script>
+  </body>
+</html>

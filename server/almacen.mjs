@@ -14,7 +14,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 /** Todo lo que se guarda. La mudanza recorre esta lista: si agregas un almacén, agrégalo aquí. */
-export const ALMACENES = ['prospectos', 'contactos', 'llaves', 'codigos', 'sesiones', 'cocinas', 'menus', 'dispositivos', 'puestos', 'comprobantes', 'ajustes', 'fotos', 'permisos'];
+export const ALMACENES = ['prospectos', 'contactos', 'llaves', 'codigos', 'sesiones', 'cocinas', 'menus', 'dispositivos', 'puestos', 'comprobantes', 'ajustes', 'fotos', 'permisos', 'admin'];
 
 // Se lee en cada llamada (no al importar) para que las pruebas puedan elegir ':memoria:'.
 const dirLocal = () => process.env.DATOS_DIR || fileURLToPath(new URL('../.datos/', import.meta.url));

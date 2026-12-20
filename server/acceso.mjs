@@ -32,7 +32,7 @@ export function pista(correo) {
 }
 const fechaHora = (ms) => new Date(ms).toLocaleString('es-MX', { timeZone: 'America/Cancun', weekday: 'long', hour: 'numeric', minute: '2-digit' });
 
-async function mandarCodigo(uso, correo, sitio) {
+export async function mandarCodigo(uso, correo, sitio) {
   const clave = claveDe(uso, correo);
   const ahora = Date.now();
   const codigo = String(randomInt(1_000_000)).padStart(6, '0');
@@ -58,7 +58,7 @@ async function mandarCodigo(uso, correo, sitio) {
 }
 
 /** Comprueba el código y lo gasta. Cinco intentos y hay que pedir otro. */
-async function comprobar(uso, correo, dado) {
+export async function comprobar(uso, correo, dado) {
   const d = String(dado || '').replace(/\D/g, '');
   if (d.length !== 6) throw falla('El código son 6 números.');
   let bien = false;
