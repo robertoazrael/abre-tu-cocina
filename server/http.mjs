@@ -38,14 +38,15 @@ import {
   entrarConLlave, salir, sesion, cerrarOtras, actualizarCuenta, datosCuenta, normalizarWhatsApp, quedanCocinas, contarCocina, exportarCSV, LIMITE_COCINAS,
 } from './prospectos.mjs';
 import { pedirCodigo, entrarConCodigo, entrarConEnlace, registrarConPase, pedirCambioCorreo, confirmarCambioCorreo, pedirAyuda, cambiarPorSoporte, quitarCambio } from './acceso.mjs';
-import { misCocinas, guardarCocina, publicarCocina, cambiarContacto, borrarCocina, MAX_COCINAS } from './cocinas.mjs';
+import { misCocinas, guardarCocina, publicarCocina, cambiarContacto, borrarCocina } from './cocinas.mjs';
+import { limitesDe, limitesGenerales } from './limites.mjs';
 import { recibirPedido, recibirComprobante, avisarmeDe, verComprobante, verPedido, estadoPuesto, recibePedidos, pendientesPorCocina, verPuesto, accionPuesto } from './pedidos.mjs';
 import { menuAlDia } from '../public/lib/esquema.js';
 import { subirFoto, verFoto, baseFotos } from './fotos.mjs';
 import { permisos, permisoDe, atenderAsistente, especificacion } from './asistentes.mjs';
 import { llavePublica } from './avisos.mjs';
 import { publicar, obtenerFicha, htmlMenu, huellaDispositivo, resumen } from './menus.mjs';
-import { pedirCodigoAdmin, entrarAdmin, sesionAdmin, salirAdmin, buscar, verCuenta, borrarCocinaAdmin, borrarCuentaAdmin, numeros, verBitacora } from './admin.mjs';
+import { pedirCodigoAdmin, entrarAdmin, sesionAdmin, salirAdmin, buscar, verCuenta, borrarCocinaAdmin, borrarCuentaAdmin, numeros, verBitacora, cambiarLimitesAdmin, excepcionAdmin } from './admin.mjs';
 
 const VENTANA_MS = 10 * 60 * 1000;
 const POR_IP = Number(process.env.LIMITE_POR_IP || 20); // solicitudes con IA por IP cada 10 min
@@ -224,7 +225,7 @@ export async function manejar(req, { ip = 'local', plantilla, sitio } = {}) {
     if (ruta.startsWith('/api/cuenta') || ruta === '/api/registro') {
       const s = await sesion(token);
       if (!s) return json(401, { ok: false, error: 'Entra de nuevo con tu correo.', registro: true });
-      if (req.method === 'GET') return json(200, { ok: true, ...datosCuenta(s.prospecto) });
+      if (req.method === 'GET') return json(200, { ok: true, ...datosCuenta(s.prospecto), limites: await limitesDe(s.prospecto) });
       if (req.method !== 'POST') return json(405, { error: 'Método no permitido' });
       if (ruta === '/api/cuenta') {
         const r = await actualizarCuenta(s, await leerJSON(req));
@@ -247,7 +248,7 @@ export async function manejar(req, { ip = 'local', plantilla, sitio } = {}) {
     if (['/api/cocinas', '/api/cocina', '/api/cocina/borrar'].includes(ruta)) {
       const s = await sesion(token);
       if (!s) return json(401, { error: 'Entra de nuevo con tu correo.', registro: true });
-      if (ruta === '/api/cocinas' && req.method === 'GET') return json(200, { ok: true, max: MAX_COCINAS, cocinas: (await misCocinas(s)).map((c) => ({ ...c, url: c.slug ? `${url.origin}/m/${c.slug}` : null })) });
+      if (ruta === '/api/cocinas' && req.method === 'GET') return json(200, { ok: true, max: (await limitesDe(s.prospecto)).cocinas, cocinas: (await misCocinas(s)).map((c) => ({ ...c, url: c.slug ? `${url.origin}/m/${c.slug}` : null })) });
       if (ruta === '/api/cocina/borrar' && req.method === 'POST') {
         const r = await borrarCocina(s, (await leerJSON(req)) || {});
         return json(r.ok ? 200 : r.status, r);
@@ -295,11 +296,14 @@ export async function manejar(req, { ip = 'local', plantilla, sitio } = {}) {
         if (que === 'buscar') return json(200, await buscar(url.searchParams.get('q')));
         if (que === 'cuenta') return json(200, await verCuenta(url.searchParams.get('id')));
         if (que === 'bitacora') return json(200, await verBitacora(url.searchParams.get('q')));
+        if (que === 'limites') return json(200, await limitesGenerales());
       }
       if (req.method === 'POST') {
         if (que === 'salir') return json(200, { ok: true, hecho: (await salirAdmin(a), true) });
         if (que === 'borrar-cocina') return json(200, await borrarCocinaAdmin(a, (await leerJSON(req)) || {}));
         if (que === 'borrar-cuenta') return json(200, await borrarCuentaAdmin(a, (await leerJSON(req)) || {}));
+        if (que === 'limites') return json(200, await cambiarLimitesAdmin(a, (await leerJSON(req)) || {}));
+        if (que === 'excepcion') return json(200, await excepcionAdmin(a, (await leerJSON(req)) || {}));
       }
       return json(404, { error: 'No encontrado' });
     }
@@ -325,7 +329,7 @@ export async function manejar(req, { ip = 'local', plantilla, sitio } = {}) {
     // ---------- Agente ----------
     if (ruta === '/api/agente') {
       if (req.method === 'GET') {
-        return json(200, { ok: true, ia: hayIA(), cocinasMax: LIMITE_COCINAS(), modelo: (process.env.GEMINI_MODEL || 'gemini-flash-lite-latest').split(',')[0] });
+        return json(200, { ok: true, ia: hayIA(), cocinasMax: LIMITE_COCINAS(), limites: await limitesGenerales(), modelo: (process.env.GEMINI_MODEL || 'gemini-flash-lite-latest').split(',')[0] });
       }
       if (req.method !== 'POST') return json(405, { error: 'Método no permitido' });
       const entrada = await leerJSON(req);

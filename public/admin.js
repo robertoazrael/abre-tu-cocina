@@ -126,20 +126,90 @@ async function pintarNumeros() {
         cifra(entero(n.pedidosActivos), 'pedidos sin entregar'),
         cifra(entero(n.clientes), 'clientes distintos'),
         cifra(pesos(n.vendido), 'vendido en días cerrados'),
-        cifra(entero(n.productos.masDe10), 'cocinas con más de 10 productos'),
+        cifra(entero(n.productos.masDelLimite), `cocinas con más de ${n.limites.productos} productos (las conservan)`),
+        cifra(entero(n.cuentasLlenas), `cuentas con ${n.limites.cocinas} cocinas o más (llenas)`),
+        cifra(entero(n.cuentasConExcepcion), 'cuentas con excepción'),
         cifra(entero(n.menusDeEjemplo), 'menús de ejemplo'),
       ),
+      formLimites(n.limites),
       h('div.tarjeta',
         h('h3', 'Cuentas nuevas por semana'),
         n.altasPorSemana.length
           ? h('div.barras', n.altasPorSemana.map((x) => h('div', h('span', diaSolo(x.desde)), h('i', { style: `width:${(x.n / max) * 100}%` }), h('b', x.n))))
           : h('p.tenue', 'Todavía no hay cuentas.'),
       ),
-      h('p.tenue', `Límite actual: ${n.limites.cocinasPorCuenta} cocinas por cuenta · producto con más: ${n.productos.max} · calculado ${fecha(n.generado)}`),
+      h('p.tenue', `La cocina con más productos tiene ${n.productos.max} · calculado ${fecha(n.generado)}`),
     );
   } catch (x) {
     caja.replaceChildren(h('p.error', x.message));
   }
+}
+
+/** Límites de todas las cuentas gratis. Quien ya tenía más lo conserva, pero no agrega. */
+function formLimites(l) {
+  const error = h('p.error', { role: 'alert' });
+  const campo = (nombre, valor, max) => h('input', { name: nombre, type: 'number', min: 1, max, value: valor, required: '' });
+  const f = h('form.tarjeta',
+    h('h3', 'Límites de la cuenta gratis'),
+    h('p.tenue', 'Se aplican al momento, sin publicar. Quien ya tiene más los conserva: puede editar y quitar, pero no agregar.'),
+    h('div.fila',
+      h('label', 'Cocinas por cuenta', campo('cocinas', l.cocinas, l.tope.cocinas)),
+      h('label', 'Productos por cocina', campo('productos', l.productos, l.tope.productos)),
+    ),
+    h('label', 'Motivo (queda en la bitácora)', h('input', { name: 'motivo', placeholder: 'Ej. bajamos a 10 productos: más es para quien ya vende' })),
+    h('button.btn.prim', 'Guardar límites'),
+    error,
+  );
+  f.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    error.textContent = '';
+    const d = Object.fromEntries(new FormData(f));
+    if (!confirm(`¿Cambiar a ${d.cocinas} cocinas por cuenta y ${d.productos} productos por cocina para todas las cuentas gratis?`)) return;
+    try {
+      await api('limites', d);
+      await pintarNumeros();
+    } catch (x) {
+      error.textContent = x.message;
+    }
+  });
+  return f;
+}
+
+/** Excepción para una cuenta (alguien que paga, o un caso especial). Vacío = lo general. */
+function formExcepcion(c) {
+  const x = c.excepcion || {};
+  const error = h('p.error', { role: 'alert' });
+  const f = h('form',
+    h('h3', 'Límites de esta cuenta'),
+    h('p', `Hoy puede tener ${c.limites.cocinas} cocinas y ${c.limites.productos} productos por cocina `,
+      h('span.etiqueta' + (c.excepcionVigente ? '.ok' : ''), c.excepcionVigente ? 'con excepción' : 'lo general'),
+      x.hasta && !c.excepcionVigente ? h('span.tenue', ` (su excepción venció el ${diaSolo(x.hasta)})`) : ''),
+    h('div.fila',
+      h('label', 'Cocinas', h('input', { name: 'cocinas', type: 'number', min: 1, max: 20, value: x.cocinas || '', placeholder: 'general' })),
+      h('label', 'Productos', h('input', { name: 'productos', type: 'number', min: 1, max: 30, value: x.productos || '', placeholder: 'general' })),
+      h('label', 'Hasta (opcional)', h('input', { name: 'hasta', type: 'date', value: x.hasta || '' })),
+    ),
+    h('label', 'Nota (por qué, queda en la bitácora)', h('input', { name: 'nota', value: x.nota || '', placeholder: 'Ej. pagó plan de 20 productos, diciembre' })),
+    h('div.fila',
+      h('button.btn.prim', 'Guardar excepción'),
+      c.excepcion ? h('button.btn', { type: 'button', onclick: () => enviar({ cuenta: c.cuenta, nota: 'quitada desde el panel' }) }, 'Quitar excepción') : '',
+    ),
+    error,
+  );
+  async function enviar(d) {
+    error.textContent = '';
+    try {
+      await api('excepcion', d);
+      await verCuenta(c.cuenta);
+    } catch (y) {
+      error.textContent = y.message;
+    }
+  }
+  f.addEventListener('submit', (e) => {
+    e.preventDefault();
+    enviar({ cuenta: c.cuenta, ...Object.fromEntries(new FormData(f)) });
+  });
+  return f;
 }
 
 // ---------- Buscar ----------
@@ -206,6 +276,7 @@ async function verCuenta(id) {
             )
           : h('p.tenue', 'No tiene cocinas guardadas.'),
       ),
+      h('div.tarjeta', formExcepcion(c)),
     );
   } catch (x) {
     caja.replaceChildren(h('p.error', x.message));

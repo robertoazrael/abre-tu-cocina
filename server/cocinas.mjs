@@ -10,8 +10,10 @@ import { leer, leerConMarca, crear, reemplazar, borrar } from './almacen.mjs';
 import { limpiarFotos } from './fotos.mjs';
 import { anotarCocina, quitarCocina } from './prospectos.mjs';
 import { publicar, esDeQuien } from './menus.mjs';
+import { limitesDe, revisarProductos } from './limites.mjs';
 
-export const MAX_COCINAS = 2; // la suya y un borrador. Quien ya tenía más las conserva, pero no agrega otra
+// Cuántas cocinas y productos caben: server/limites.mjs (se cambian desde /admin).
+// Quien ya tenía más los conserva, pero no agrega.
 const RE_ID = /^[a-f0-9-]{20,40}$/i;
 
 const paraElla = ({ dueno, ...c }) => c;
@@ -31,18 +33,21 @@ export async function guardarCocina(s, { id, registro, version = 0, slug }, disp
   const limpio = normalizarRegistro(registro).registro;
   const ahora = new Date().toISOString();
   const { valor: previa, marca } = await leerConMarca('cocinas', id);
+  const lim = await limitesDe(s.prospecto);
+  if (previa && previa.dueno !== s.clave) return { ok: false, error: 'Esa cocina no es de esta cuenta.', status: 403 };
+  const sobran = revisarProductos(limpio.productos.length, previa?.registro?.productos?.length || 0, lim.productos);
+  if (sobran) return { ok: false, limiteProductos: lim.productos, error: sobran, status: 409 };
   let cocina;
   if (!previa) {
     // Ya se había guardado y no está: la borró en otro celular. Que no reviva.
     if (version > 0) return { ok: false, borrada: true, error: 'Esta cocina ya se borró.', status: 410 };
-    if ((await misCocinas(s)).length >= MAX_COCINAS) return { ok: false, lleno: true, error: `Ya tienes ${MAX_COCINAS} cocinas. Borra una para guardar esta.`, status: 409 };
+    if ((await misCocinas(s)).length >= lim.cocinas) return { ok: false, lleno: true, error: `Ya tienes ${lim.cocinas} cocinas. Borra una para guardar esta.`, status: 409 };
     const suyo = slug && esDeQuien(await leer('menus', slug), { sesion: s, dispositivo, cocina: id });
     cocina = { id, dueno: s.clave, registro: limpio, slug: suyo ? slug : null, version: 1, creado: ahora, actualizado: ahora };
     // Primero se anota en la cuenta: si algo falla a la mitad, no queda una cocina que nadie encuentra.
     await anotarCocina(s.clave, id);
     if (!(await crear('cocinas', id, cocina))) return guardarCocina(s, { id, registro, version, slug }, dispositivo);
   } else {
-    if (previa.dueno !== s.clave) return { ok: false, error: 'Esa cocina no es de esta cuenta.', status: 403 };
     if (JSON.stringify(previa.registro) === JSON.stringify(limpio)) cocina = previa;
     else if (version !== previa.version) return { ok: false, conflicto: true, cocina: paraElla(previa) };
     else {

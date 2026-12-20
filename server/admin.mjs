@@ -13,7 +13,8 @@ import { randomUUID, createHash } from 'node:crypto';
 import { leer, guardar, borrar, cambiar, crear, listar } from './almacen.mjs';
 import { mandarCodigo, comprobar } from './acceso.mjs';
 import { limpiarCorreo, normalizarWhatsApp, soltarContacto, buscarContacto } from './prospectos.mjs';
-import { borrarCocina, MAX_COCINAS } from './cocinas.mjs';
+import { borrarCocina } from './cocinas.mjs';
+import { limitesGenerales, limitesDe, cambiarGenerales, ponerExcepcion, excepcionDe, TOPE } from './limites.mjs';
 
 const VIVE_MS = 12 * 3600 * 1000;
 const MAX_BITACORA = 1000;
@@ -154,8 +155,11 @@ export async function verCuenta(cuenta) {
     usosIA: p.cocinas || 0,
     menus: p.menus || [],
     sesiones,
-    plan: 'gratis',
+    plan: excepcionDe(p) ? 'con excepción' : 'gratis',
     debe: 0,
+    limites: await limitesDe(p),
+    excepcion: p.limites || null,
+    excepcionVigente: Boolean(excepcionDe(p)),
     totales: { cocinas: cocinas.length, pedidos: suma('pedidos'), activos: suma('activos'), clientes: suma('clientes'), vendido: suma('vendido') },
     cocinas,
   };
@@ -228,6 +232,7 @@ export async function numeros() {
   const altas = new Map();
   for (const { valor: p } of cuentas) if (p?.creado) altas.set(semana(p.creado), (altas.get(semana(p.creado)) || 0) + 1);
   const productos = cocinas.map((x) => (x.valor?.registro?.productos || []).length);
+  const lim = await limitesGenerales();
   return {
     cuentas: cuentas.filter((x) => x.valor).length,
     cuentasConCorreo: cuentas.filter((x) => x.valor?.correoVerificado).length,
@@ -240,10 +245,29 @@ export async function numeros() {
     pedidosActivos: cifras.reduce((t, c) => t + c.activos, 0),
     clientes: cifras.reduce((t, c) => t + c.clientes, 0),
     vendido: Math.round(cifras.reduce((t, c) => t + c.vendido, 0) * 100) / 100,
-    // Para decidir el límite de productos: cuántas cocinas pasan de 10.
-    productos: { masDe10: productos.filter((n) => n > 10).length, max: Math.max(0, ...productos) },
-    limites: { cocinasPorCuenta: MAX_COCINAS },
+    // Para decidir los límites: cuántas cocinas pasan del de productos y cuántas cuentas están llenas.
+    productos: { masDelLimite: productos.filter((n) => n > lim.productos).length, max: Math.max(0, ...productos) },
+    cuentasLlenas: cuentas.filter((x) => x.valor && (x.valor.cocinasIds || []).length >= lim.cocinas).length,
+    cuentasConExcepcion: cuentas.filter((x) => excepcionDe(x.valor)).length,
+    limites: { ...lim, tope: TOPE },
     altasPorSemana: [...altas.entries()].sort((a, b) => (a[0] < b[0] ? 1 : -1)).slice(0, 12).map(([desde, n]) => ({ desde, n })),
     generado: new Date().toISOString(),
   };
+}
+
+// ---------- Límites ----------
+
+export async function cambiarLimitesAdmin(a, e) {
+  const antes = await limitesGenerales();
+  const nuevo = await cambiarGenerales(e);
+  await anotar(a.correo, 'cambió los límites', { motivo: limpiarMotivo(e?.motivo), cifras: { cocinas: `${antes.cocinas} → ${nuevo.cocinas}`, productos: `${antes.productos} → ${nuevo.productos}` } });
+  return { ok: true, ...nuevo };
+}
+
+/** Excepción para una cuenta: { cuenta, cocinas, productos, nota, hasta }. Sin cocinas ni productos, se quita. */
+export async function excepcionAdmin(a, e) {
+  if (!RE_ID.test(e?.cuenta || '')) throw falla('Cuenta no válida.');
+  const x = await ponerExcepcion(e.cuenta, e);
+  await anotar(a.correo, x ? 'puso una excepción de límites' : 'quitó la excepción de límites', { cuenta: e.cuenta, motivo: x?.nota || limpiarMotivo(e?.nota), cifras: x ? { cocinas: x.cocinas || 'general', productos: x.productos || 'general', hasta: x.hasta || 'sin fecha' } : undefined });
+  return { ok: true, excepcion: x };
 }

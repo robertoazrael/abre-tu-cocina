@@ -282,8 +282,14 @@ async function subirAhora({ keepalive = false } = {}) {
     return false;
   }
   sinLugar = Boolean(d.lleno);
+  if (d.limiteProductos && sesion) guardarSesion({ ...sesion, limites: { ...sesion.limites, productos: d.limiteProductos } });
   if (!res.ok) {
     pintarNube(d.error || 'No se pudo guardar', true);
+    if (d.limiteProductos && avisadaProductos !== e.cocinaId && E === e) {
+      avisadaProductos = e.cocinaId; // una vez por cocina, no en cada letra
+      if (!document.querySelector('dialog[open]')) ventana(`<h3>Son muchos productos</h3><p>${h(d.error)}</p>`, 'Entendido');
+      render({ mantenerScroll: true });
+    }
     if (sinLugar && avisadaLlena !== e.cocinaId && e.fase !== 'cuenta') {
       avisadaLlena = e.cocinaId; // una vez por borrador, no en cada letra
       ventanaLleno();
@@ -302,6 +308,7 @@ async function subirAhora({ keepalive = false } = {}) {
 // Cada cuenta tiene un máximo de cocinas (server/cocinas.mjs). La que no cabe se queda en este celular.
 let sinLugar = false;
 let avisadaLlena = '';
+let avisadaProductos = '';
 const porQueNoSeGuardo = () => (sinLugar ? 'Esta cocina no cabe en tu cuenta. Borra una en «Mi cuenta».' : 'Tienes cambios sin guardar. Revisa tu internet e intenta otra vez.');
 function ventanaLleno(max = 2) {
   if (document.querySelector('dialog[open]')) return;
@@ -1164,9 +1171,21 @@ async function ponerFotoDe(cual, archivo) {
   }
 }
 
+/** Productos por cocina que caben en su cuenta (server/limites.mjs). MAX_PRODUCTOS es el tope de todos. */
+const maxProductos = () => Math.min(MAX_PRODUCTOS, sesion?.limites?.productos || servidor.limites?.productos || MAX_PRODUCTOS);
+
+function avisoProductos(r) {
+  const max = maxProductos();
+  const n = r.productos.length;
+  if (n < max) return '';
+  const guardada = Boolean(E.nube?.version);
+  const que = n === max ? `Llegaste a los ${max} productos que permite tu cuenta gratis en cada cocina.` : guardada ? `Tu cuenta gratis permite ${max} productos por cocina. Los que ya tenías se quedan, pero no puedes agregar más.` : `Tu cuenta gratis permite ${max} productos por cocina. Tienes ${n}: quita ${n - max} para poder guardar.`;
+  return `<div class="${n > max && !guardada ? 'error-caja limite' : 'aviso-productos'}" role="status"><p>${h(que)}</p></div>`;
+}
+
 function pasoProductos(r) {
   return `${r.productos.map((p, i) => tarjetaProducto(p, i)).join('')}
-    ${r.productos.length < MAX_PRODUCTOS ? `<button class="btn sec ancho" data-a="agregar-producto">+ Agregar producto</button>` : ''}`;
+    ${r.productos.length < maxProductos() ? `<button class="btn sec ancho" data-a="agregar-producto">+ Agregar producto</button>` : avisoProductos(r)}`;
 }
 
 function tarjetaProducto(p, i) {
@@ -2130,7 +2149,7 @@ document.addEventListener('click', async (ev) => {
     case 'generar':
       return generar();
     case 'agregar-producto':
-      if (r.productos.length >= MAX_PRODUCTOS) return;
+      if (r.productos.length >= maxProductos()) return;
       r.productos.push({ ...productoVacio(r.productos.length), id: `producto-${Date.now().toString(36)}` });
       break;
     case 'quitar-producto':

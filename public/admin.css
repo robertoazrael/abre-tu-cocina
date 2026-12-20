@@ -59,3 +59,5 @@ dialog::backdrop { background: rgba(23, 36, 72, 0.5); }
 .barras { display: grid; gap: 4px; }
 .barras div { display: grid; grid-template-columns: 90px 1fr 36px; gap: 8px; align-items: center; font-size: 0.9em; }
 .barras i { display: block; height: 14px; background: var(--azul); border-radius: 0 4px 4px 0; min-width: 2px; }
+.fila label { flex: 1; min-width: 140px; margin-bottom: 0; }
+.fila label input { min-width: 0; }
