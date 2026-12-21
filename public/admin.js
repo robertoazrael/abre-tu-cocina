@@ -54,7 +54,16 @@ async function mostrarPanel(correo) {
   $('#panel').hidden = false;
   $('#salir').hidden = false;
   $('#yo').textContent = correo;
+  pintarPendientes();
   await pestana('numeros');
+}
+
+/** Numerito rojo en «Salud»: vencimientos próximos y avisos de seguridad. */
+async function pintarPendientes() {
+  const p = await api('salud/pendientes').catch(() => null);
+  const n = p ? p.vencimientos + p.avisos : 0;
+  $('#pend-salud').hidden = !n;
+  $('#pend-salud').textContent = n;
 }
 
 $('#f-correo').addEventListener('submit', async (e) => {
@@ -98,8 +107,9 @@ $('#salir').addEventListener('click', async () => {
 
 async function pestana(p) {
   for (const b of document.querySelectorAll('.pestanas button')) b.classList.toggle('activa', b.dataset.p === p);
-  for (const x of ['numeros', 'buscar', 'bitacora']) $(`#p-${x}`).hidden = x !== p;
+  for (const x of ['numeros', 'buscar', 'salud', 'bitacora']) $(`#p-${x}`).hidden = x !== p;
   if (p === 'numeros') await pintarNumeros();
+  if (p === 'salud') await pintarSalud();
   if (p === 'bitacora') await pintarBitacora();
   if (p === 'buscar') $('#q').focus();
 }
@@ -210,6 +220,158 @@ function formExcepcion(c) {
     enviar({ cuenta: c.cuenta, ...Object.fromEntries(new FormData(f)) });
   });
   return f;
+}
+
+// ---------- Salud técnica ----------
+
+const COLOR = { bien: 'ok', 'sin usar': '', 'modo de prueba': 'alerta', apagada: 'alerta', 'sin llave': 'mal', 'no contestó': 'mal', 'llave rechazada': 'mal', 'sin cuota': 'mal', vencido: 'mal', pronto: 'alerta' };
+const etiqueta = (estado) => h('span.etiqueta' + (COLOR[estado] ? `.${COLOR[estado]}` : ''), estado);
+const tabla = (cabeza, filas) => h('div.tabla', h('table', h('thead', h('tr', cabeza.map((c) => (c.startsWith('#') ? h('th.num', c.slice(1)) : h('th', c))))), h('tbody', filas)));
+
+async function pintarSalud() {
+  const caja = $('#p-salud');
+  caja.replaceChildren(h('p.tenue', 'Revisando servicios…'));
+  try {
+    const [s, v, venc] = await Promise.all([api('salud/servicios'), api('salud/versiones'), api('salud/vencimientos')]);
+    caja.replaceChildren(seccionServicios(s), seccionVersiones(v), seccionVencimientos(venc), seccionAsistentes(s.asistentes), seccionVariables(s.variables));
+    pintarPendientes();
+  } catch (x) {
+    caja.replaceChildren(h('p.error', x.message));
+  }
+}
+
+function seccionServicios(s) {
+  const apagada = s.interruptores.iaApagada;
+  const boton = h('button.btn' + (apagada ? '.prim' : '.peligro'), { onclick: async () => {
+    const motivo = prompt(apagada ? '¿Prender la IA otra vez? Motivo (queda en la bitácora):' : 'Las cocineras seguirán llenando su menú a mano. Motivo para apagar la IA (queda en la bitácora):');
+    if (motivo === null) return;
+    await api('salud/interruptores', { iaApagada: !apagada, motivo });
+    await pintarSalud();
+  } }, apagada ? 'Prender la IA' : 'Apagar la IA');
+  return h('div.tarjeta',
+    h('h3', 'Servicios conectados'),
+    h('p.tenue', 'Se revisan al abrir esta pestaña. Las llaves nunca se muestran: solo si están puestas y si el servicio contesta.'),
+    tabla(['Servicio', 'Estado', 'Detalle'], s.lista.map((x) => h('tr', h('td', x.nombre), h('td', etiqueta(x.estado)), h('td.tenue', [x.detalle || '', x.modelo ? ` Modelo: ${x.modelo}` : ''])))),
+    h('div.fila', boton, h('span.tenue', apagada ? 'La IA está apagada para todos.' : 'Apágala si se dispara el gasto o si Gemini falla: se aplica al momento.')),
+  );
+}
+
+function seccionVersiones(v) {
+  const r = v.ultimaRevision;
+  const error = h('p.error', { role: 'alert' });
+  const revisar = h('button.btn.chico', { onclick: async (e) => {
+    e.target.disabled = true;
+    e.target.textContent = 'Revisando…';
+    try {
+      await api('salud/revisar', {});
+      await pintarSalud();
+    } catch (x) {
+      error.textContent = x.message;
+      e.target.disabled = false;
+    }
+  } }, 'Revisar ahora');
+  const npm = Array.isArray(r?.npm) ? Object.fromEntries(r.npm.map((x) => [x.nombre, x])) : {};
+  const n = r?.node && !r.node.error ? r.node : null;
+  const finPronto = n?.finDeSoporte && new Date(n.finDeSoporte) - Date.now() < 180 * 864e5;
+  const repo = v.repositorio;
+  return h('div.tarjeta',
+    h('h3', 'Versiones y seguridad', revisar),
+    h('p.tenue', r ? `Última revisión: ${fecha(r.revisado)} · consulta npm, osv.dev y nodejs.org` : 'Todavía no se ha revisado. Toca «Revisar ahora».'),
+    error,
+    h('dl.datos',
+      h('dt', 'Dónde corre'), h('dd', v.donde),
+      h('dt', 'Node'), h('dd', v.node, ' ', n ? (n.deSeguridad.length ? h('span.etiqueta.mal', `hay arreglo de seguridad: ${n.deSeguridad[0]}`) : n.ultimaDeSuSerie !== v.node ? h('span.etiqueta.alerta', `hay ${n.ultimaDeSuSerie}`) : h('span.etiqueta.ok', 'al día')) : r?.node?.error ? h('span.tenue', ` (no se pudo revisar: ${r.node.error})`) : ''),
+      n?.finDeSoporte ? [h('dt', 'Soporte de Node ' + v.node.split('.')[0]), h('dd', `hasta ${diaSolo(n.finDeSoporte)} `, finPronto ? h('span.etiqueta.alerta', 'cambia de versión pronto') : '')] : [],
+      h('dt', 'Librerías instaladas'), h('dd', `${v.total} (${v.paquetes.length} las pedimos; las demás llegan con ellas)`),
+    ),
+    tabla(['Librería', 'Pedimos', 'Instalada', 'Última', 'Estado'], v.paquetes.map((p) => {
+      const u = npm[p.nombre]?.ultima;
+      return h('tr', h('td', p.nombre), h('td.tenue', p.pide), h('td', p.version), h('td', u || '—'), h('td', !u ? '—' : u === p.version ? etiqueta('bien') : h('span.etiqueta.alerta', 'hay versión nueva')));
+    })),
+    Array.isArray(r?.avisos)
+      ? r.avisos.length
+        ? [h('p', h('span.etiqueta.mal', `${r.avisos.length} aviso(s) de seguridad`)), tabla(['Librería', 'Versión', 'Aviso'], r.avisos.map((x) => h('tr', h('td', x.paquete), h('td', x.version), h('td', h('a', { href: x.url, target: '_blank', rel: 'noopener' }, x.id)))))]
+        : h('p', h('span.etiqueta.ok', 'Sin avisos de seguridad'), ` en las ${v.total} librerías.`)
+      : r?.avisos?.error ? h('p.error', `No se pudieron revisar los avisos: ${r.avisos.error}`) : '',
+    h('div.caja-ayuda',
+      h('b', 'Cómo actualizar'),
+      h('ol',
+        h('li', 'Cada lunes Dependabot revisa y, si hay algo nuevo, abre una propuesta en GitHub con las pruebas ya corridas.'),
+        h('li', 'Si las pruebas salen en verde, la juntas en GitHub.'),
+        h('li', 'Se publica en staging, se prueba y luego en producción, como siempre.'),
+      ),
+      repo ? h('p.fila', { style: 'margin:8px 0 0' },
+        h('a.btn.prim', { href: `${repo}/pulls?q=is%3Apr+is%3Aopen+author%3Aapp%2Fdependabot`, target: '_blank', rel: 'noopener' }, 'Ver actualizaciones propuestas'),
+        h('a.btn', { href: `${repo}/security/dependabot`, target: '_blank', rel: 'noopener' }, 'Alertas en GitHub'),
+        h('a.btn', { href: `${repo}/actions`, target: '_blank', rel: 'noopener' }, 'Pruebas en GitHub')) : '',
+    ),
+  );
+}
+
+function seccionVencimientos(v) {
+  const error = h('p.error', { role: 'alert' });
+  const f = h('form',
+    h('div.fila',
+      h('label', 'Servicio', h('input', { name: 'servicio', placeholder: 'Ej. Meta / WhatsApp', required: '' })),
+      h('label', 'Qué vence', h('input', { name: 'que', placeholder: 'Ej. token de acceso, cuenta gratis, dominio' })),
+      h('label', 'Vence', h('input', { name: 'vence', type: 'date', required: '' })),
+    ),
+    h('label', 'Nota', h('input', { name: 'nota', placeholder: 'Ej. se renueva en developers.facebook.com → Apps' })),
+    h('button.btn.prim', 'Anotar'),
+    error,
+  );
+  f.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      await api('salud/vencimiento', Object.fromEntries(new FormData(f)));
+      await pintarSalud();
+    } catch (x) {
+      error.textContent = x.message;
+    }
+  });
+  return h('div.tarjeta',
+    h('h3', 'Lo que vence'),
+    h('p.tenue', 'Cuentas gratis, tokens, dominios o tarjetas: anótalos y aquí te avisa 30 días antes.'),
+    v.lista.length
+      ? tabla(['Servicio', 'Qué', 'Vence', 'Estado', 'Nota', ''], v.lista.map((x) => h('tr',
+          h('td', x.servicio), h('td', x.que), h('td', diaSolo(x.vence)),
+          h('td', etiqueta(x.estado), h('span.tenue', x.dias < 0 ? ` hace ${-x.dias} días` : ` en ${x.dias} días`)),
+          h('td.tenue', x.nota),
+          h('td', h('button.btn.chico', { onclick: async () => { if (confirm(`¿Quitar «${x.servicio}: ${x.que}»?`)) { await api('salud/vencimiento', { quitar: x.id }); await pintarSalud(); } } }, 'Quitar')),
+        )))
+      : h('p.tenue', 'No has anotado nada.'),
+    f,
+  );
+}
+
+function seccionAsistentes(lista) {
+  return h('div.tarjeta',
+    h('h3', 'Asistentes conectados'),
+    h('p.tenue', 'Muse, WhatsApp u otro asistente con llave de una cocina. Al desconectarlo, su llave deja de servir al momento; la cocinera puede crear otra.'),
+    lista.length
+      ? tabla(['Asistente', 'Cocina', 'De', 'Desde', ''], lista.map((x) => h('tr',
+          h('td', x.nombre), h('td', x.cocinaNombre), h('td', x.alias), h('td', fecha(x.creado)),
+          h('td', h('button.btn.chico', { onclick: async () => {
+            const motivo = prompt(`¿Desconectar «${x.nombre}» de ${x.cocinaNombre}? Motivo (queda en la bitácora):`);
+            if (motivo === null) return;
+            await api('salud/quitar-asistente', { cocina: x.cocina, id: x.id, cuenta: x.cuenta, nombre: x.nombre, motivo });
+            await pintarSalud();
+          } }, 'Desconectar')),
+        )))
+      : h('p.tenue', 'Ninguna cocina tiene asistentes conectados.'),
+  );
+}
+
+function seccionVariables(lista) {
+  return h('div.tarjeta',
+    h('h3', 'Variables de este sitio'),
+    h('p.tenue', 'Cuáles están puestas en este sitio (sin sus valores). Abre el panel de staging y el de producción para compararlas. Se cambian en Netlify y hay que volver a publicar.'),
+    tabla(['Variable', 'Para qué', 'Puesta'], lista.map((x) => h('tr',
+      h('td', h('code', x.nombre), x.secreta ? h('span.tenue', ' 🔒') : ''),
+      h('td.tenue', x.para),
+      h('td', x.puesta ? h('span.etiqueta.ok', 'sí') : h('span.tenue', 'no')),
+    ))),
+  );
 }
 
 // ---------- Buscar ----------

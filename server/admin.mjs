@@ -14,6 +14,7 @@ import { leer, guardar, borrar, cambiar, crear, listar } from './almacen.mjs';
 import { mandarCodigo, comprobar } from './acceso.mjs';
 import { limpiarCorreo, normalizarWhatsApp, soltarContacto, buscarContacto } from './prospectos.mjs';
 import { borrarCocina } from './cocinas.mjs';
+import { ponerInterruptores, quitarAsistente, cambiarVencimiento } from './salud.mjs';
 import { limitesGenerales, limitesDe, cambiarGenerales, ponerExcepcion, excepcionDe, TOPE } from './limites.mjs';
 
 const VIVE_MS = 12 * 3600 * 1000;
@@ -270,4 +271,24 @@ export async function excepcionAdmin(a, e) {
   const x = await ponerExcepcion(e.cuenta, e);
   await anotar(a.correo, x ? 'puso una excepción de límites' : 'quitó la excepción de límites', { cuenta: e.cuenta, motivo: x?.nota || limpiarMotivo(e?.nota), cifras: x ? { cocinas: x.cocinas || 'general', productos: x.productos || 'general', hasta: x.hasta || 'sin fecha' } : undefined });
   return { ok: true, excepcion: x };
+}
+
+// ---------- Salud técnica (server/salud.mjs) ----------
+
+export async function interruptoresAdmin(a, e) {
+  const x = await ponerInterruptores(e);
+  await anotar(a.correo, x.iaApagada ? 'apagó la IA' : 'prendió la IA', { motivo: limpiarMotivo(e?.motivo) });
+  return { ok: true, ...x };
+}
+
+export async function quitarAsistenteAdmin(a, e) {
+  const r = await quitarAsistente(e);
+  await anotar(a.correo, 'desconectó un asistente', { cuenta: e?.cuenta, motivo: limpiarMotivo(e?.motivo), cifras: { asistente: limpiarMotivo(e?.nombre).slice(0, 40) } });
+  return r;
+}
+
+export async function vencimientoAdmin(a, e) {
+  const r = await cambiarVencimiento(e);
+  await anotar(a.correo, e?.quitar ? 'quitó un vencimiento' : 'anotó un vencimiento', e?.quitar ? {} : { cifras: { servicio: limpiarMotivo(e?.servicio).slice(0, 60), vence: e?.vence } });
+  return r;
 }

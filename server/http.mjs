@@ -46,7 +46,8 @@ import { subirFoto, verFoto, baseFotos } from './fotos.mjs';
 import { permisos, permisoDe, atenderAsistente, especificacion } from './asistentes.mjs';
 import { llavePublica } from './avisos.mjs';
 import { publicar, obtenerFicha, htmlMenu, huellaDispositivo, resumen } from './menus.mjs';
-import { pedirCodigoAdmin, entrarAdmin, sesionAdmin, salirAdmin, buscar, verCuenta, borrarCocinaAdmin, borrarCuentaAdmin, numeros, verBitacora, cambiarLimitesAdmin, excepcionAdmin } from './admin.mjs';
+import { pedirCodigoAdmin, entrarAdmin, sesionAdmin, salirAdmin, buscar, verCuenta, borrarCocinaAdmin, borrarCuentaAdmin, numeros, verBitacora, cambiarLimitesAdmin, excepcionAdmin, interruptoresAdmin, quitarAsistenteAdmin, vencimientoAdmin } from './admin.mjs';
+import { interruptores, verVersiones, revisarVersiones, servicios, vencimientos, pendientesSalud } from './salud.mjs';
 
 const VENTANA_MS = 10 * 60 * 1000;
 const POR_IP = Number(process.env.LIMITE_POR_IP || 20); // solicitudes con IA por IP cada 10 min
@@ -116,7 +117,8 @@ function direccionPropia(url, sitio) {
   return d.replace(/\/+$/, '');
 }
 
-const hayIA = () => Boolean(process.env.GEMINI_API_KEY) && process.env.MODO_EJEMPLO !== '1';
+// La IA se puede apagar desde el panel (/admin → Salud) sin publicar: las cocineras siguen llenando a mano.
+const hayIA = async () => Boolean(process.env.GEMINI_API_KEY) && process.env.MODO_EJEMPLO !== '1' && !(await interruptores()).iaApagada;
 
 /**
  * @param {Request} req
@@ -297,6 +299,10 @@ export async function manejar(req, { ip = 'local', plantilla, sitio } = {}) {
         if (que === 'cuenta') return json(200, await verCuenta(url.searchParams.get('id')));
         if (que === 'bitacora') return json(200, await verBitacora(url.searchParams.get('q')));
         if (que === 'limites') return json(200, await limitesGenerales());
+        if (que === 'salud/versiones') return json(200, await verVersiones());
+        if (que === 'salud/servicios') return json(200, await servicios());
+        if (que === 'salud/vencimientos') return json(200, await vencimientos());
+        if (que === 'salud/pendientes') return json(200, await pendientesSalud());
       }
       if (req.method === 'POST') {
         if (que === 'salir') return json(200, { ok: true, hecho: (await salirAdmin(a), true) });
@@ -304,6 +310,10 @@ export async function manejar(req, { ip = 'local', plantilla, sitio } = {}) {
         if (que === 'borrar-cuenta') return json(200, await borrarCuentaAdmin(a, (await leerJSON(req)) || {}));
         if (que === 'limites') return json(200, await cambiarLimitesAdmin(a, (await leerJSON(req)) || {}));
         if (que === 'excepcion') return json(200, await excepcionAdmin(a, (await leerJSON(req)) || {}));
+        if (que === 'salud/revisar') return json(200, await revisarVersiones());
+        if (que === 'salud/interruptores') return json(200, await interruptoresAdmin(a, (await leerJSON(req)) || {}));
+        if (que === 'salud/quitar-asistente') return json(200, await quitarAsistenteAdmin(a, (await leerJSON(req)) || {}));
+        if (que === 'salud/vencimiento') return json(200, await vencimientoAdmin(a, (await leerJSON(req)) || {}));
       }
       return json(404, { error: 'No encontrado' });
     }
@@ -329,11 +339,11 @@ export async function manejar(req, { ip = 'local', plantilla, sitio } = {}) {
     // ---------- Agente ----------
     if (ruta === '/api/agente') {
       if (req.method === 'GET') {
-        return json(200, { ok: true, ia: hayIA(), cocinasMax: LIMITE_COCINAS(), limites: await limitesGenerales(), modelo: (process.env.GEMINI_MODEL || 'gemini-flash-lite-latest').split(',')[0] });
+        return json(200, { ok: true, ia: await hayIA(), cocinasMax: LIMITE_COCINAS(), limites: await limitesGenerales(), modelo: (process.env.GEMINI_MODEL || 'gemini-flash-lite-latest').split(',')[0] });
       }
       if (req.method !== 'POST') return json(405, { error: 'Método no permitido' });
       const entrada = await leerJSON(req);
-      const conIA = entrada?.ejemplo !== true && hayIA();
+      const conIA = entrada?.ejemplo !== true && (await hayIA());
 
       let s = null;
       if (conIA) {

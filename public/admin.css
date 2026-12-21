@@ -61,3 +61,10 @@ dialog::backdrop { background: rgba(23, 36, 72, 0.5); }
 .barras i { display: block; height: 14px; background: var(--azul); border-radius: 0 4px 4px 0; min-width: 2px; }
 .fila label { flex: 1; min-width: 140px; margin-bottom: 0; }
 .fila label input { min-width: 0; }
+.etiqueta.mal { background: #fdecea; color: #8a1c10; }
+.etiqueta.alerta { background: #fff1d6; color: #a14b00; }
+.pestanas .etiqueta { margin-left: 4px; }
+.caja-ayuda { background: var(--suave); border-radius: 10px; padding: 10px 12px; margin: 8px 0 12px; }
+.caja-ayuda ol { margin: 6px 0 0; padding-left: 20px; }
+h3 .btn { margin-left: 8px; vertical-align: middle; }
+[hidden] { display: none !important; }
