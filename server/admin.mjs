@@ -14,7 +14,7 @@ import { leer, guardar, borrar, cambiar, crear, listar } from './almacen.mjs';
 import { mandarCodigo, comprobar } from './acceso.mjs';
 import { limpiarCorreo, normalizarWhatsApp, soltarContacto, buscarContacto } from './prospectos.mjs';
 import { borrarCocina } from './cocinas.mjs';
-import { ponerInterruptores, quitarAsistente, cambiarVencimiento } from './salud.mjs';
+import { ponerInterruptores, quitarAsistente, cambiarVencimiento, asistentesConectados } from './salud.mjs';
 import { pasarFotosAR2 } from './fotos.mjs';
 import { limitesGenerales, limitesDe, cambiarGenerales, ponerExcepcion, excepcionDe, TOPE } from './limites.mjs';
 
@@ -235,7 +235,22 @@ export async function numeros() {
   for (const { valor: p } of cuentas) if (p?.creado) altas.set(semana(p.creado), (altas.get(semana(p.creado)) || 0) + 1);
   const productos = cocinas.map((x) => (x.valor?.registro?.productos || []).length);
   const lim = await limitesGenerales();
+  // Quién usa su asistente (Muse, Dots…) y quién no: para saber a quién ofrecerle qué.
+  const porCocina = new Map();
+  for (const x of await asistentesConectados()) {
+    const c = porCocina.get(x.cocina) || { cocina: x.cocina, cocinaNombre: x.cocinaNombre, alias: x.alias, cuenta: x.cuenta, asistentes: [], llamadas: 0, fallas: 0, tipos: {}, ultimo: null };
+    c.asistentes.push({ nombre: x.nombre, llamadas: x.uso.n });
+    c.llamadas += x.uso.n;
+    c.fallas += x.uso.falla;
+    for (const [t, n] of Object.entries(x.uso.tipos)) c.tipos[t] = (c.tipos[t] || 0) + n;
+    if (x.uso.ultimo && (!c.ultimo || x.uso.ultimo > c.ultimo)) c.ultimo = x.uso.ultimo;
+    porCocina.set(x.cocina, c);
+  }
+  const asistentes = [...porCocina.values()].sort((a, b) => b.llamadas - a.llamadas || (a.cocinaNombre < b.cocinaNombre ? -1 : 1));
   return {
+    asistentes,
+    cocinasConAsistente: asistentes.length,
+    cocinasQueUsanAsistente: asistentes.filter((x) => x.llamadas).length,
     cuentas: cuentas.filter((x) => x.valor).length,
     cuentasConCorreo: cuentas.filter((x) => x.valor?.correoVerificado).length,
     cocinas: cocinas.filter((x) => x.valor).length,

@@ -141,7 +141,10 @@ async function pintarNumeros() {
         cifra(entero(n.cuentasLlenas), `cuentas con ${n.limites.cocinas} cocinas o más (llenas)`),
         cifra(entero(n.cuentasConExcepcion), 'cuentas con excepción'),
         cifra(entero(n.menusDeEjemplo), 'menús de ejemplo'),
+        cifra(entero(n.cocinasConAsistente), 'cocinas con asistente conectado'),
+        cifra(entero(n.cocinasQueUsanAsistente), 'lo usaron en 30 días'),
       ),
+      seccionQuienUsa(n.asistentes),
       formLimites(n.limites),
       h('div.tarjeta',
         h('h3', 'Cuentas nuevas por semana'),
@@ -154,6 +157,23 @@ async function pintarNumeros() {
   } catch (x) {
     caja.replaceChildren(h('p.error', x.message));
   }
+}
+
+/** Por cocina: qué asistentes tiene y cuánto los usa (30 días). Toca una fila para ver la cuenta. */
+function seccionQuienUsa(lista) {
+  const tipos = (t) => Object.entries(t).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k} ${n}`).join(' · ');
+  return h('div.tarjeta',
+    h('h3', 'Quién usa su asistente'),
+    h('p.tenue', 'Llamadas de Muse, Dots u otro asistente en los últimos 30 días, por cocina. Se cuentan desde la versión del panel de Uso. Toca una fila para ver la cuenta.'),
+    lista.length
+      ? tabla(['Cocina', 'De', 'Asistentes', '#Llamadas', 'Qué hace', 'Última vez'], lista.map((c) => h('tr.clic', { title: 'Ver la cuenta', onclick: async () => { if (!c.cuenta) return; await pestana('buscar'); verCuenta(c.cuenta); } },
+          h('td', c.cocinaNombre), h('td', c.alias),
+          h('td', c.asistentes.map((a) => `${a.nombre}${c.asistentes.length > 1 ? ` (${a.llamadas})` : ''}`).join(', ')),
+          h('td.num', c.llamadas ? [entero(c.llamadas), c.fallas ? h('div.tenue', `${c.fallas} con error`) : ''] : h('span.etiqueta', 'no lo usa')),
+          h('td.tenue', tipos(c.tipos)),
+          h('td', c.ultimo ? fecha(c.ultimo) : '—'))))
+      : h('p.tenue', 'Ninguna cocina ha conectado un asistente.'),
+  );
 }
 
 /** Límites de todas las cuentas gratis. Quien ya tenía más lo conserva, pero no agrega. */

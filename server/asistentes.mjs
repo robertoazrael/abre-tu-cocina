@@ -37,12 +37,19 @@ export async function permisos(s, e) {
     const llave = `atc_${randomBytes(32).toString('hex')}`;
     const p = { id: randomBytes(6).toString('hex'), nombre: limpio(e.nombre, 30) || 'Mi asistente', creado: new Date().toISOString(), huella: sha(llave) };
     await crear('permisos', k, { lista: [], hechos: [] });
+    // Una llave por asistente: crear otra para «Muse» reemplaza la de antes (la vieja deja de servir).
+    // Así no se juntan llaves que nadie usa cuando ella vuelve a tocar «Conectar».
+    const mismo = (x) => x.nombre.toLowerCase() === p.nombre.toLowerCase();
+    let viejas = [];
     const l = await cambiar('permisos', k, (v) => {
-      if (v.lista.length >= MAX_PERMISOS) throw falla(`Ya tienes ${MAX_PERMISOS} asistentes. Quita uno primero.`, 409);
-      return { ...v, lista: [...v.lista, p] };
+      viejas = v.lista.filter(mismo);
+      const quedan = v.lista.filter((x) => !mismo(x));
+      if (quedan.length >= MAX_PERMISOS) throw falla(`Ya tienes ${MAX_PERMISOS} asistentes. Quita uno primero.`, 409);
+      return { ...v, lista: [...quedan, p] };
     });
     await guardar('permisos', p.huella, { id: p.id, cocina: e.cocina, dueno: s.clave });
-    return { ok: true, llave, permisos: ver(l) };
+    await Promise.all(viejas.map((x) => borrar('permisos', x.huella)));
+    return { ok: true, llave, reemplazo: viejas.length > 0, permisos: ver(l) };
   }
   if (e.accion === 'quitar') {
     const p = (await leer('permisos', k))?.lista.find((x) => x.id === e.id);

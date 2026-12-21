@@ -66,7 +66,7 @@ test('asistentes: cada llave cuenta sus llamadas por tipo; las llaves sin uso se
   const id = randomUUID();
   await llamar('/api/cocina', { id, registro: structuredClone(PRESETS.pozole) }, { token });
   const { llave } = await llamar('/api/permisos', { cocina: id, accion: 'crear', nombre: 'Muse' }, { token });
-  await llamar('/api/permisos', { cocina: id, accion: 'crear', nombre: 'Muse' }, { token }); // la creó dos veces
+  await llamar('/api/permisos', { cocina: id, accion: 'crear', nombre: 'Dots' }, { token }); // otra que no se usa
   const auth = { headers: { authorization: `Bearer ${llave}` } };
   await llamar('/api/v1/menu', null, auth);
   await llamar('/api/v1/menu', null, auth);
@@ -82,6 +82,13 @@ test('asistentes: cada llave cuenta sus llamadas por tipo; las llaves sin uso se
   assert.ok(usada.uso.ultimo);
   assert.equal(deEsta.find((x) => x !== usada).uso.n, 0, 'la otra llave no se ha usado');
   assert.equal((await uso()).asistentes.total >= 4, true);
+
+  // Volver a crear la de Muse la reemplaza: la vieja deja de servir y no se juntan llaves.
+  const otra = await llamar('/api/permisos', { cocina: id, accion: 'crear', nombre: 'muse' }, { token });
+  assert.equal(otra.reemplazo, true);
+  assert.deepEqual(otra.permisos.map((x) => x.nombre).sort(), ['Dots', 'muse']);
+  assert.equal((await llamar('/api/v1/menu', null, auth)).status, 401);
+  assert.equal((await llamar('/api/v1/menu', null, { headers: { authorization: `Bearer ${otra.llave}` } })).status, 200);
 });
 
 test('espacio: cuenta y mide cada almacén cuando se pide; los conteos no guardan contactos', async () => {

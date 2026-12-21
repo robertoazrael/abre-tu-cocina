@@ -936,7 +936,9 @@ async function vistaCuenta() {
 }
 let misCocinas = [];
 const cocinaPermisos = () => document.getElementById('cocina-permisos')?.value || misCocinas[0]?.id;
+let permisosVistos = [];
 function pintarPermisos(lista = []) {
+  permisosVistos = lista;
   const caja = document.getElementById('lista-permisos');
   if (caja) caja.innerHTML = lista.map((p) => `<div class="fila-cocina"><div><b>${h(p.nombre)}</b><span class="peq">Con permiso desde el ${h(fechaLarga(p.creado.slice(0, 10)))}</span></div><button class="btn sec chico" data-a="permiso-quitar" data-id="${h(p.id)}">Quitar</button></div>`).join('');
 }
@@ -2247,6 +2249,8 @@ document.addEventListener('click', async (ev) => {
     case 'foto-sin-cuenta':
       return void ventana('<h3>Guarda tus fotos</h3><p>Crea tu cuenta gratis y tus fotos quedan guardadas. No se pierde lo que llevas.</p><button class="btn prim ancho grande" data-a="ir-registro" data-cierra style="margin-bottom:10px">Crear mi cuenta</button>', 'Ahora no');
     case 'permiso-crear': {
+      const nombre = document.getElementById('nombre-asistente').value.trim() || 'Mi asistente';
+      if (permisosVistos.some((p) => p.nombre.toLowerCase() === nombre.toLowerCase()) && !confirm(`${nombre} ya tiene una llave. Si creas otra, la de ahora deja de servir y tendrás que pegar la nueva en ${nombre}. ¿Crear otra?`)) return;
       const x = await api('/api/permisos', { cocina: cocinaPermisos(), accion: 'crear', nombre: document.getElementById('nombre-asistente').value }).catch(() => ({ d: {} }));
       if (!x.ok) return toast(x.d.error || 'No se pudo. Revisa tu internet.');
       pintarPermisos(x.d.permisos);
