@@ -7,7 +7,7 @@ import { normalizarRegistro, faltantesPublicacion, menuPublico, textoCuando, cod
 import { analizarProducto, mxn } from '../public/lib/costos.js';
 import { modeloEjemplo } from './ejemplo.mjs';
 
-export const MAX_RELATO = 1200;
+export const MAX_RELATO = 2500;
 export const MAX_REGISTRO_BYTES = 120000;
 const MAX_VUELTAS = 6;
 

@@ -46,7 +46,7 @@ import { subirFoto, verFoto, baseFotos } from './fotos.mjs';
 import { permisos, permisoDe, atenderAsistente, especificacion } from './asistentes.mjs';
 import { llavePublica } from './avisos.mjs';
 import { publicar, obtenerFicha, htmlMenu, huellaDispositivo, resumen } from './menus.mjs';
-import { pedirCodigoAdmin, entrarAdmin, sesionAdmin, salirAdmin, buscar, verCuenta, borrarCocinaAdmin, borrarCuentaAdmin, numeros, verBitacora, cambiarLimitesAdmin, excepcionAdmin, interruptoresAdmin, quitarAsistenteAdmin, vencimientoAdmin } from './admin.mjs';
+import { pedirCodigoAdmin, entrarAdmin, sesionAdmin, salirAdmin, buscar, verCuenta, borrarCocinaAdmin, borrarCuentaAdmin, numeros, verBitacora, cambiarLimitesAdmin, excepcionAdmin, interruptoresAdmin, quitarAsistenteAdmin, pasarFotosAdmin, vencimientoAdmin } from './admin.mjs';
 import { anotarIA, anotarAsistente } from './uso.mjs';
 import { interruptores, verVersiones, revisarVersiones, servicios, vencimientos, pendientesSalud, resumenUso, medirEspacio, verEspacio } from './salud.mjs';
 
@@ -327,6 +327,7 @@ export async function manejar(req, { ip = 'local', plantilla, sitio } = {}) {
         if (que === 'limites') return json(200, await cambiarLimitesAdmin(a, (await leerJSON(req)) || {}));
         if (que === 'excepcion') return json(200, await excepcionAdmin(a, (await leerJSON(req)) || {}));
         if (que === 'salud/revisar') return json(200, await revisarVersiones());
+        if (que === 'uso/pasar-fotos') return json(200, await pasarFotosAdmin(a));
         if (que === 'uso/espacio') return json(200, { espacio: await medirEspacio() });
         if (que === 'salud/interruptores') return json(200, await interruptoresAdmin(a, (await leerJSON(req)) || {}));
         if (que === 'salud/quitar-asistente') return json(200, await quitarAsistenteAdmin(a, (await leerJSON(req)) || {}));

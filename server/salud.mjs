@@ -11,6 +11,7 @@ import { randomBytes } from 'node:crypto';
 import { leer, guardar, listar, hayNetlify, ALMACENES } from './almacen.mjs';
 import { usoDias, hoyEn } from './uso.mjs';
 import { permisos } from './asistentes.mjs';
+import { r2, medirR2 } from './fotos.mjs';
 import paquete from '../package.json' with { type: 'json' };
 import candado from '../package-lock.json' with { type: 'json' };
 
@@ -201,19 +202,29 @@ export async function ponerInterruptores(e) {
   return nuevo;
 }
 
+async function probarR2() {
+  const c = r2();
+  if (!c) return { estado: 'sin llave', detalle: 'Las fotos se guardan con los demás datos. Faltan R2_CUENTA, R2_LLAVE, R2_SECRETO y R2_ESPACIO.' };
+  try {
+    await medirR2({ max: 1 });
+    return { estado: 'bien', detalle: `Espacio «${c.espacio}» · fotos ${process.env.FOTOS_URL ? 'servidas desde ' + new URL(process.env.FOTOS_URL).host : 'servidas por este sitio'}` };
+  } catch (e) {
+    return { estado: 'mal', detalle: `No contestó bien: ${e.message}. Revisa la llave y el nombre del espacio.` };
+  }
+}
+
 export async function servicios() {
-  const [gemini, resend, puestos, netlify, asistentes, sw] = await Promise.all([probarGemini(), probarResend(), listar('puestos'), hayNetlify(), asistentesConectados(), interruptores()]);
+  const [gemini, resend, puestos, netlify, asistentes, sw, fotos] = await Promise.all([probarGemini(), probarResend(), listar('puestos'), hayNetlify(), asistentesConectados(), interruptores(), probarR2()]);
   // Celulares de cocineras que aceptaron avisos de pedido nuevo (las llaves del servidor se crean solas: eso no es uso).
   const conAvisos = puestos.filter((x) => x.valor?.avisos?.length);
   const celulares = conAvisos.reduce((t, x) => t + x.valor.avisos.length, 0);
-  const r2 = ['R2_LLAVE', 'R2_SECRETO', 'R2_ESPACIO'].every((k) => process.env[k]) && (process.env.R2_CUENTA || process.env.R2_ENDPOINT);
   const admins = String(process.env.ADMIN_CORREOS || '').split(/[,;\s]+/).filter(Boolean).length;
   return {
     lista: [
       { nombre: 'IA (Google Gemini)', ...gemini, ...(sw.iaApagada ? { estado: 'apagada', detalle: 'La apagaste desde este panel' } : {}), modelo: (process.env.GEMINI_MODEL || 'gemini-flash-lite-latest').split(',')[0] },
       { nombre: 'Correos (Resend)', ...resend },
       { nombre: 'Datos', estado: 'bien', detalle: netlify ? 'Netlify Blobs' : `Archivos en ${process.env.DATOS_DIR || '.datos'}` },
-      { nombre: 'Fotos', estado: 'bien', detalle: r2 ? 'Cloudflare R2' : 'Con los demás datos (sin R2)' },
+      { nombre: 'Fotos (Cloudflare R2)', ...fotos },
       { nombre: 'Avisos al celular', estado: celulares ? 'bien' : 'sin usar', detalle: celulares ? `${celulares} celular(es) en ${conAvisos.length} cocina(s) reciben avisos de pedido nuevo` : 'Ninguna cocinera ha activado los avisos en su celular' },
       { nombre: 'Asistentes (Muse, WhatsApp…)', estado: asistentes.length ? 'bien' : 'sin usar', detalle: `${asistentes.length} llave(s) en ${new Set(asistentes.map((x) => x.cocina)).size} cocina(s) · ${asistentes.filter((x) => x.uso.n).length} con uso en 30 días` },
       { nombre: 'Panel de administración', estado: admins ? 'bien' : 'sin llave', detalle: `${admins} correo(s) en ADMIN_CORREOS${process.env.CLAVE_ADMIN ? ' · CLAVE_ADMIN puesta' : ''}` },
@@ -296,8 +307,13 @@ export async function medirEspacio() {
     const bytes = lista.reduce((t, x) => t + (nombre === 'fotos' && x.valor?.imagen ? Math.round((x.valor.imagen.length * 3) / 4) : JSON.stringify(x.valor ?? '').length), 0);
     almacenes.push({ nombre, cuantos: lista.length, bytes });
   }
-  const r2 = Boolean(['R2_LLAVE', 'R2_SECRETO', 'R2_ESPACIO'].every((k) => process.env[k]) && (process.env.R2_CUENTA || process.env.R2_ENDPOINT));
-  const r = { medido: new Date().toISOString(), almacenes, total: almacenes.reduce((t, x) => t + x.bytes, 0), fotosEnR2: r2, capaR2: CAPAS_GRATIS.r2 };
+  let enR2 = null;
+  try {
+    enR2 = await medirR2();
+  } catch (e) {
+    enR2 = { error: e.message };
+  }
+  const r = { medido: new Date().toISOString(), almacenes, total: almacenes.reduce((t, x) => t + x.bytes, 0), fotosEnR2: Boolean(r2()), enR2, capaR2: CAPAS_GRATIS.r2 };
   await guardar('admin', 'espacio', r);
   return r;
 }

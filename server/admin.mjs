@@ -15,6 +15,7 @@ import { mandarCodigo, comprobar } from './acceso.mjs';
 import { limpiarCorreo, normalizarWhatsApp, soltarContacto, buscarContacto } from './prospectos.mjs';
 import { borrarCocina } from './cocinas.mjs';
 import { ponerInterruptores, quitarAsistente, cambiarVencimiento } from './salud.mjs';
+import { pasarFotosAR2 } from './fotos.mjs';
 import { limitesGenerales, limitesDe, cambiarGenerales, ponerExcepcion, excepcionDe, TOPE } from './limites.mjs';
 
 const VIVE_MS = 12 * 3600 * 1000;
@@ -284,6 +285,12 @@ export async function interruptoresAdmin(a, e) {
 export async function quitarAsistenteAdmin(a, e) {
   const r = await quitarAsistente(e);
   await anotar(a.correo, 'desconectó un asistente', { cuenta: e?.cuenta, motivo: limpiarMotivo(e?.motivo), cifras: { asistente: limpiarMotivo(e?.nombre).slice(0, 40) } });
+  return r;
+}
+
+export async function pasarFotosAdmin(a) {
+  const r = await pasarFotosAR2();
+  if (r.pasadas || r.fallas) await anotar(a.correo, 'pasó fotos a R2', { cifras: r });
   return r;
 }
 

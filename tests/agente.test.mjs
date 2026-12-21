@@ -21,7 +21,7 @@ test('modo de ejemplo: generar produce menú y cartel coherentes', async () => {
 });
 
 test('límites de entrada', async () => {
-  await assert.rejects(ejecutarAgente({ accion: 'entender', relato: 'x'.repeat(1300) }, { ejemplo: true }), /largo/);
+  await assert.rejects(ejecutarAgente({ accion: 'entender', relato: 'x'.repeat(2600) }, { ejemplo: true }), /largo/);
   await assert.rejects(ejecutarAgente({ accion: 'borrar' }, { ejemplo: true }), /inválida/);
 });
 

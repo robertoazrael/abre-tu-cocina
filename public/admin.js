@@ -299,6 +299,28 @@ async function pintarUso() {
 const NOMBRE_ALMACEN = { prospectos: 'cuentas', contactos: 'contactos apartados', llaves: 'llaves viejas', codigos: 'códigos de correo', sesiones: 'sesiones abiertas', cocinas: 'cocinas', menus: 'menús publicados', dispositivos: 'celulares sin cuenta', puestos: 'pedidos', comprobantes: 'comprobantes de pago', ajustes: 'ajustes', fotos: 'fotos', permisos: 'llaves de asistentes', admin: 'panel', uso: 'conteos de uso' };
 const tamano = (b) => (b < 1024 ? `${b} B` : b < 1024 ** 2 ? `${(b / 1024).toFixed(1)} KB` : b < 1024 ** 3 ? `${(b / 1024 ** 2).toFixed(1)} MB` : `${(b / 1024 ** 3).toFixed(2)} GB`);
 
+function pasarFotos(cuantas) {
+  const nota = h('span.tenue', `Las ${entero(cuantas)} que quedan aquí se copian a R2 (en carpetas por cocina) y se borran de aquí. Los menús no cambian.`);
+  const boton = h('button.btn.chico', { onclick: async () => {
+    boton.disabled = true;
+    try {
+      let r;
+      do {
+        boton.textContent = 'Pasando…';
+        r = await api('uso/pasar-fotos', {});
+        nota.textContent = `Faltan ${entero(r.quedan)}${r.fallas ? ` · ${r.fallas} fallaron (se reintentan)` : ''}`;
+      } while (r.quedan && r.pasadas);
+      await api('uso/espacio', {});
+      await pintarUso();
+    } catch (x) {
+      nota.textContent = x.message;
+      boton.disabled = false;
+      boton.textContent = 'Reintentar';
+    }
+  } }, 'Pasar fotos a R2');
+  return h('div.fila', boton, nota);
+}
+
 function seccionEspacio(e) {
   const error = h('p.error', { role: 'alert' });
   const medir = h('button.btn.chico', { onclick: async (ev) => {
@@ -318,9 +340,13 @@ function seccionEspacio(e) {
     error,
     !e ? h('p.tenue', 'Todavía no se ha medido. Lee todos los datos, así que solo corre cuando lo pides.') : [
       h('p.tenue', `Medido ${fecha(e.medido)} · total ${tamano(e.total)}`),
-      h('p', e.fotosEnR2 ? h('span.etiqueta.ok', 'Las fotos nuevas van a Cloudflare R2') : h('span.etiqueta.alerta', 'Las fotos NO están en R2: se guardan con los demás datos'),
-        fotos ? ` · ${entero(fotos.cuantos)} foto(s) aquí, ${tamano(fotos.bytes)}` : ''),
-      medidor(e.fotosEnR2 ? 'Fotos guardadas aquí (las de R2 se ven en Cloudflare) vs. capa gratis de R2' : 'Si estas fotos pasaran a R2, ocuparían de la capa gratis', fotos?.bytes || 0, e.capaR2.bytes, tamano),
+      h('p', e.fotosEnR2 ? h('span.etiqueta.ok', 'R2 conectado: las fotos nuevas van ahí') : h('span.etiqueta.alerta', 'Sin R2: las fotos se guardan con los demás datos'),
+        fotos?.cuantos ? ` · ${entero(fotos.cuantos)} foto(s) todavía aquí, ${tamano(fotos.bytes)}` : ''),
+      e.fotosEnR2 && fotos?.cuantos ? pasarFotos(fotos.cuantos) : '',
+      e.enR2?.error ? h('p.error', `No se pudo medir R2: ${e.enR2.error}`) : '',
+      e.enR2 && !e.enR2.error
+        ? medidor(`Fotos en R2 (${entero(e.enR2.cuantos)}) vs. capa gratis`, e.enR2.bytes, e.capaR2.bytes, tamano)
+        : medidor('Si estas fotos pasaran a R2, ocuparían de la capa gratis', fotos?.bytes || 0, e.capaR2.bytes, tamano),
       h('p.tenue', `Capa gratis de R2: 10 GB, ${entero(e.capaR2.escriturasMes)} escrituras y ${entero(e.capaR2.lecturasMes)} lecturas al mes.`),
       tabla(['Qué', '#Cuántos', '#Ocupa'], e.almacenes.filter((x) => x.cuantos).sort((a, b) => b.bytes - a.bytes).map((x) => h('tr', h('td', NOMBRE_ALMACEN[x.nombre] || x.nombre), h('td.num', entero(x.cuantos)), h('td.num', tamano(x.bytes))))),
     ],

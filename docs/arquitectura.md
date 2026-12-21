@@ -128,7 +128,7 @@ La lógica está en [`server/http.mjs`](../server/http.mjs):
 ### Fotos, logo y color
 
 - El celular recorta la foto en cuadro (800 × 800, JPEG) antes de subirla: todas se ven parejas, pesan poco y se van sin los datos de dónde se tomaron ([`public/lib/foto.js`](../public/lib/foto.js)).
-- [`server/fotos.mjs`](../server/fotos.mjs) las guarda en Cloudflare R2 si están sus variables; si no, en el mismo almacén. El registro solo lleva el identificador, así que mudarse no cambia ningún menú. Una foto que ya no se usa se borra al guardar la cocina.
+- [`server/fotos.mjs`](../server/fotos.mjs) las guarda en Cloudflare R2 si están sus variables (en `cocinas/<huella de la cocina>/<foto>.jpg`); si no, en el mismo almacén. Las que quedaron en el almacén se pasan a R2 desde /admin → Uso → Espacio. El registro solo lleva el identificador, así que mudarse no cambia ningún menú. Una foto que ya no se usa se borra al guardar la cocina.
 - El color se oscurece hasta que la letra blanca se lea encima ([`public/lib/color.js`](../public/lib/color.js)).
 
 ### Conexión para asistentes
