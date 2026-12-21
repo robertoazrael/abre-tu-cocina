@@ -62,7 +62,7 @@ export async function permisoDe(autorizacion) {
   const p = llave && (await leer('permisos', sha(llave)));
   if (!p) return null;
   const [cocina, prospecto] = await Promise.all([leer('cocinas', p.cocina), leer('prospectos', p.dueno)]);
-  return cocina?.dueno === p.dueno && prospecto ? { s: { clave: p.dueno, prospecto }, cocina } : null;
+  return cocina?.dueno === p.dueno && prospecto ? { s: { clave: p.dueno, prospecto }, cocina, llave: p.id } : null;
 }
 
 function buscar(productos, dicho) {

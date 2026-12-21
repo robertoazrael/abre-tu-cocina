@@ -2,6 +2,8 @@
 // Para cambiar de proveedor basta con reescribir mandar(). Sin RESEND_API_KEY no sale nada: en pruebas
 // y en modo de ejemplo el correo se queda en `buzon` (y se ve en la consola); en un sitio real, avisa.
 
+import { anotarCorreo } from './uso.mjs';
+
 export const buzon = [];
 export const SOPORTE = () => process.env.CORREO_SOPORTE || 'soporte@abcweb.mx';
 const DE = () => process.env.CORREO_DE || 'Abre tu Cocina <acceso@abretucocina.com>';
@@ -28,6 +30,7 @@ export async function mandar({ para, asunto, lineas, destacado = '', boton, resp
     if (process.env.DATOS_DIR !== ':memoria:' && process.env.MODO_EJEMPLO !== '1') throw Object.assign(new Error('Por ahora no podemos mandar correos. Intenta más tarde.'), { status: 503, publico: true });
     buzon.push({ para, asunto, texto, responderA });
     if (process.env.MODO_EJEMPLO === '1') console.log(`[correo de prueba] ${para} · ${asunto}${boton ? ` · ${boton.url}` : ''}`);
+    await anotarCorreo(destacado ? 'codigo' : 'aviso');
     return;
   }
   const r = await fetchImpl('https://api.resend.com/emails', {
@@ -36,6 +39,7 @@ export async function mandar({ para, asunto, lineas, destacado = '', boton, resp
     body: JSON.stringify({ from: DE(), to: [para], subject: asunto, text: texto, html, ...(responderA ? { reply_to: responderA } : {}) }),
     signal: AbortSignal.timeout(8000),
   }).catch((e) => ({ ok: false, status: e.name }));
+  await anotarCorreo(r.ok ? (destacado ? 'codigo' : 'aviso') : 'falla');
   if (!r.ok) {
     console.error('[correo] no salió:', r.status); // sin la dirección ni el código
     throw Object.assign(new Error('No pudimos mandar el correo. Espera un momento e intenta otra vez.'), { status: 502, publico: true });

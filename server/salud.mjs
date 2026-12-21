@@ -8,7 +8,8 @@
 // Las llaves NUNCA salen de aquí: solo si están puestas y si el servicio contesta.
 
 import { randomBytes } from 'node:crypto';
-import { leer, guardar, listar, hayNetlify } from './almacen.mjs';
+import { leer, guardar, listar, hayNetlify, ALMACENES } from './almacen.mjs';
+import { usoDias, hoyEn } from './uso.mjs';
 import { permisos } from './asistentes.mjs';
 import paquete from '../package.json' with { type: 'json' };
 import candado from '../package-lock.json' with { type: 'json' };
@@ -88,9 +89,18 @@ async function revisarAvisos(todas) {
 export async function revisarVersiones() {
   const v = versiones();
   const [node, npm, avisos] = await Promise.allSettled([revisarNode(v.node), revisarNpm(v.paquetes), revisarAvisos(v.todas)]);
-  const valor = (x) => (x.status === 'fulfilled' ? x.value : { error: x.reason?.message || 'No contestó' });
-  const r = { revisado: new Date().toISOString(), node: valor(node), npm: valor(npm), avisos: valor(avisos) };
-  await guardar('admin', 'salud', r);
+  const valor = (x, que) => {
+    if (x.status === 'fulfilled') return x.value;
+    console.error(`[salud] no se pudo revisar ${que}:`, x.reason?.message);
+    return { error: x.reason?.name === 'TimeoutError' ? 'tardó demasiado en contestar' : x.reason?.message || 'No contestó' };
+  };
+  const r = { revisado: new Date().toISOString(), node: valor(node, 'Node'), npm: valor(npm, 'npm'), avisos: valor(avisos, 'osv.dev') };
+  try {
+    await guardar('admin', 'salud', r);
+  } catch (e) {
+    console.error('[salud] no se guardó la revisión:', e.message);
+    r.noGuardada = true;
+  }
   return r;
 }
 
@@ -149,12 +159,25 @@ async function probarResend() {
 /** Cada asistente conectado (Muse, WhatsApp…) en todas las cocinas. */
 export async function asistentesConectados() {
   const lista = (await listar('permisos')).filter((x) => x.clave.startsWith('cocina-') && x.valor?.lista?.length);
+  const dias = await usoDias(30);
+  const usoDe = (id) => {
+    const u = { n: 0, falla: 0, tipos: {}, ultimo: null };
+    for (const d of dias) {
+      const x = d.asistentes[id];
+      if (!x) continue;
+      u.n += x.n;
+      u.falla += x.falla;
+      for (const [t, n] of Object.entries(x.tipos)) u.tipos[t] = (u.tipos[t] || 0) + n;
+      if (!u.ultimo || x.ultimo > u.ultimo) u.ultimo = x.ultimo;
+    }
+    return u;
+  };
   const filas = [];
   for (const { clave, valor } of lista) {
     const id = clave.slice(7);
     const c = await leer('cocinas', id);
     const p = c && (await leer('prospectos', c.dueno));
-    for (const a of valor.lista) filas.push({ id: a.id, nombre: a.nombre, creado: a.creado, cocina: id, cocinaNombre: c?.registro?.negocio?.nombre || '(cocina borrada)', cuenta: c?.dueno || null, alias: p?.alias || '' });
+    for (const a of valor.lista) filas.push({ id: a.id, nombre: a.nombre, creado: a.creado, cocina: id, cocinaNombre: c?.registro?.negocio?.nombre || '(cocina borrada)', cuenta: c?.dueno || null, alias: p?.alias || '', llavesEnLaCocina: valor.lista.length, uso: usoDe(a.id) });
   }
   return filas.sort((a, b) => (a.creado < b.creado ? 1 : -1));
 }
@@ -179,7 +202,10 @@ export async function ponerInterruptores(e) {
 }
 
 export async function servicios() {
-  const [gemini, resend, avisos, netlify, asistentes, sw] = await Promise.all([probarGemini(), probarResend(), leer('ajustes', 'avisos'), hayNetlify(), asistentesConectados(), interruptores()]);
+  const [gemini, resend, puestos, netlify, asistentes, sw] = await Promise.all([probarGemini(), probarResend(), listar('puestos'), hayNetlify(), asistentesConectados(), interruptores()]);
+  // Celulares de cocineras que aceptaron avisos de pedido nuevo (las llaves del servidor se crean solas: eso no es uso).
+  const conAvisos = puestos.filter((x) => x.valor?.avisos?.length);
+  const celulares = conAvisos.reduce((t, x) => t + x.valor.avisos.length, 0);
   const r2 = ['R2_LLAVE', 'R2_SECRETO', 'R2_ESPACIO'].every((k) => process.env[k]) && (process.env.R2_CUENTA || process.env.R2_ENDPOINT);
   const admins = String(process.env.ADMIN_CORREOS || '').split(/[,;\s]+/).filter(Boolean).length;
   return {
@@ -188,8 +214,8 @@ export async function servicios() {
       { nombre: 'Correos (Resend)', ...resend },
       { nombre: 'Datos', estado: 'bien', detalle: netlify ? 'Netlify Blobs' : `Archivos en ${process.env.DATOS_DIR || '.datos'}` },
       { nombre: 'Fotos', estado: 'bien', detalle: r2 ? 'Cloudflare R2' : 'Con los demás datos (sin R2)' },
-      { nombre: 'Avisos al celular', estado: avisos ? 'bien' : 'sin usar', detalle: avisos ? 'Llaves creadas' : 'Se crean con el primer aviso' },
-      { nombre: 'Asistentes (Muse, WhatsApp…)', estado: asistentes.length ? 'bien' : 'sin usar', detalle: `${asistentes.length} conectado(s)` },
+      { nombre: 'Avisos al celular', estado: celulares ? 'bien' : 'sin usar', detalle: celulares ? `${celulares} celular(es) en ${conAvisos.length} cocina(s) reciben avisos de pedido nuevo` : 'Ninguna cocinera ha activado los avisos en su celular' },
+      { nombre: 'Asistentes (Muse, WhatsApp…)', estado: asistentes.length ? 'bien' : 'sin usar', detalle: `${asistentes.length} llave(s) en ${new Set(asistentes.map((x) => x.cocina)).size} cocina(s) · ${asistentes.filter((x) => x.uso.n).length} con uso en 30 días` },
       { nombre: 'Panel de administración', estado: admins ? 'bien' : 'sin llave', detalle: `${admins} correo(s) en ADMIN_CORREOS${process.env.CLAVE_ADMIN ? ' · CLAVE_ADMIN puesta' : ''}` },
     ],
     variables: VARIABLES.map(([nombre, para, secreta]) => ({ nombre, para, secreta, puesta: Boolean(process.env[nombre]) })),
@@ -228,3 +254,52 @@ export async function pendientesSalud() {
   const [v, s] = await Promise.all([vencimientos(), leer('admin', 'salud')]);
   return { vencimientos: v.lista.filter((x) => x.estado !== 'bien').length, avisos: Array.isArray(s?.avisos) ? s.avisos.length : 0 };
 }
+
+// ---------- Uso y espacio ----------
+
+/** Límites de las capas gratis, para comparar. Revisar si cambian: resend.com/pricing · developers.cloudflare.com/r2/pricing */
+export const CAPAS_GRATIS = {
+  resend: { dia: 100, mes: 3000 },
+  r2: { bytes: 10 * 1024 ** 3, escriturasMes: 1_000_000, lecturasMes: 10_000_000 },
+};
+
+const total = (o) => Object.values(o || {}).reduce((t, n) => t + n, 0);
+
+/** Los últimos 30 días, sumados por día y por hora, y el mes en curso para los correos. */
+export async function resumenUso() {
+  const dias = await usoDias(31);
+  const hoy = hoyEn();
+  const mes = hoy.slice(0, 7);
+  const delMes = dias.filter((d) => d.dia.startsWith(mes));
+  const ultimos30 = dias.slice(-30);
+  const suma = (campo) => ultimos30.reduce((t, d) => { for (const [k, n] of Object.entries(d[campo])) t[k] = (t[k] || 0) + n; return t; }, {});
+  const porHora = (campo) => ultimos30.reduce((t, d) => t.map((n, i) => n + (d[campo][i] || 0)), Array(24).fill(0));
+  const deHoy = dias.at(-1);
+  const enviados = (c) => (c.codigo || 0) + (c.aviso || 0);
+  return {
+    hoy,
+    dias: ultimos30.map((d) => ({ dia: d.dia, ia: d.ia, correos: d.correos, asistentes: Object.values(d.asistentes).reduce((t, x) => t + x.n, 0) })),
+    ia: { total: suma('ia'), porHora: porHora('iaHoras'), hoy: deHoy.ia },
+    correos: { total: suma('correos'), porHora: porHora('correoHoras'), hoy: enviados(deHoy.correos), mes: delMes.reduce((t, d) => t + enviados(d.correos), 0), fallasHoy: deHoy.correos.falla || 0, limite: CAPAS_GRATIS.resend },
+    asistentes: { total: ultimos30.reduce((t, d) => t + total(Object.fromEntries(Object.entries(d.asistentes).map(([k, x]) => [k, x.n]))), 0), porHora: porHora('asistHoras') },
+  };
+}
+
+/**
+ * Cuánto ocupa cada almacén. Lee TODO, así que solo se corre cuando se pide (botón «Medir»).
+ * Las fotos en R2 no se pueden contar desde aquí: se ven en el tablero de Cloudflare.
+ */
+export async function medirEspacio() {
+  const almacenes = [];
+  for (const nombre of ALMACENES) {
+    const lista = await listar(nombre);
+    const bytes = lista.reduce((t, x) => t + (nombre === 'fotos' && x.valor?.imagen ? Math.round((x.valor.imagen.length * 3) / 4) : JSON.stringify(x.valor ?? '').length), 0);
+    almacenes.push({ nombre, cuantos: lista.length, bytes });
+  }
+  const r2 = Boolean(['R2_LLAVE', 'R2_SECRETO', 'R2_ESPACIO'].every((k) => process.env[k]) && (process.env.R2_CUENTA || process.env.R2_ENDPOINT));
+  const r = { medido: new Date().toISOString(), almacenes, total: almacenes.reduce((t, x) => t + x.bytes, 0), fotosEnR2: r2, capaR2: CAPAS_GRATIS.r2 };
+  await guardar('admin', 'espacio', r);
+  return r;
+}
+
+export const verEspacio = async () => (await leer('admin', 'espacio')) || null;
