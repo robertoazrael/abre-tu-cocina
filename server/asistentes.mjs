@@ -161,9 +161,14 @@ export async function atenderAsistente(a, metodo, ruta, cuerpo) {
   if (metodo === 'GET' && ruta === '/menu') return { ...menuDe(a.cocina), quedan: (await verPuesto(a.s, a.cocina.id)).quedan || {} };
   if (metodo === 'GET' && ruta === '/pedidos') {
     const p = await verPuesto(a.s, a.cocina.id);
-    const preparar = {};
-    for (const x of p.pedidos) if (x.estado === 'confirmado') for (const i of x.items) preparar[i.nombre] = (preparar[i.nombre] || 0) + i.cant;
-    return { pausado: p.pausado, porPreparar: preparar, quedan: p.quedan || {}, pedidos: p.pedidos.map(resumenPedido) };
+    // porPreparar: ya aceptados. porAceptar: los que llegaron y ella no ha dicho «sí puedo» (o falta el pago).
+    // pedidoTotal: los dos juntos, para saber cuánto tiene comprometido.
+    const suma = (estados) => {
+      const t = {};
+      for (const x of p.pedidos) if (estados.includes(x.estado)) for (const i of x.items) t[i.nombre] = (t[i.nombre] || 0) + i.cant;
+      return t;
+    };
+    return { pausado: p.pausado, porPreparar: suma(['confirmado']), porAceptar: suma(['nuevo', 'por_pagar']), pedidoTotal: suma(['nuevo', 'por_pagar', 'confirmado']), quedan: p.quedan || {}, pedidos: p.pedidos.map(resumenPedido) };
   }
   const accion = metodo === 'POST' && Object.hasOwn(ACCIONES, ruta) ? ACCIONES[ruta] : null;
   if (!accion) throw falla('Esa ruta no existe. Consulta /api/v1/openapi.json.', 404);
@@ -194,7 +199,7 @@ export function especificacion(base) {
     components: { securitySchemes: { llave: { type: 'http', scheme: 'bearer' } } },
     paths: {
       '/menu': get('verMenu', 'Productos, opciones, precios y fechas de venta. «quedan» dice cuántos quedan de lo que tiene límite (0 = se acabó; si no aparece, no hay límite)'),
-      '/pedidos': { ...get('verPedidos', 'Pedidos activos, cuánto hay que preparar y cuántos quedan de lo que tiene límite'), ...post('anotarPedido', 'Anotar un pedido que llegó por mensaje, llamada o en persona', ['cliente', 'productos'], {
+      '/pedidos': { ...get('verPedidos', 'Pedidos activos y cuántos quedan de lo que tiene límite. porPreparar suma lo ya aceptado; porAceptar, lo que llegó y falta aceptar o cobrar; pedidoTotal, ambos'), ...post('anotarPedido', 'Anotar un pedido que llegó por mensaje, llamada o en persona', ['cliente', 'productos'], {
         cliente: T('string', 'Nombre de quien pide'),
         productos: T('array', 'Lo que pide', { items: { type: 'object', required: ['producto', 'cantidad'], properties: { producto: PROD, opcion: T('string', 'Sabor o relleno, si el producto tiene opciones'), cantidad: T('integer', 'De 1 a 99') } } }),
         dia: T('string', 'AAAA-MM-DD. Pregúntalo si no lo dijo.'), hora: T('string', 'HH:MM, de 24 horas'),

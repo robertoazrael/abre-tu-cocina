@@ -75,6 +75,7 @@ test('el asistente anota un pedido una sola vez', async () => {
   assert.equal((await bot('/pedidos', c)).d.duplicado, true);
   const l = (await bot('/pedidos')).d;
   assert.deepEqual([l.pedidos.length, l.porPreparar], [1, { 'Paquete de carne': 2 }]);
+  assert.deepEqual([l.porAceptar, l.pedidoTotal], [{}, { 'Paquete de carne': 2 }]);
   assert.doesNotMatch(JSON.stringify(l), /9990000077/);
   assert.equal((await bot('/pedidos/estado', { idempotency: orden(), folio: 1, estado: 'listo' })).d.pedido.estado, 'listo');
   assert.equal((await bot('/pedidos/estado', { idempotency: orden(), folio: 1, estado: 'cancelado' })).status, 400);

@@ -23,8 +23,14 @@ export const MAX_INGREDIENTES = 12;
 
 function texto(v, max = 120) {
   if (typeof v !== 'string') return '';
-  return v.replace(/[\u0000-\u001f<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
+  const t = v.replace(/[\u0000-\u001f<>]/g, ' ').replace(/\s+/g, ' ').trim();
+  if (t.length <= max) return t;
+  // Si no cabe, se corta en la última palabra completa: «…y arándanos» no queda en «…y aránda».
+  // …y sin dejar colgando «y», «de», «con» ni comas al final.
+  const corto = t.slice(0, max + 1).replace(/\s+\S*$/, '').replace(/(?:[\s,;:–-]+(?:y|e|o|u|de|del|con|a|al|en|la|el|los|las|para|por|sin))+[\s,;:–-]*$/i, '').replace(/[\s,;:–-]+$/, '');
+  return (corto.length >= max * 0.6 ? corto : t.slice(0, max)).trim();
 }
+export const MAX_NOMBRE_PRODUCTO = 60;
 
 function numero(v, { min = 0, max = 100000 } = {}) {
   if (v === null || v === undefined || v === '') return null;
@@ -87,7 +93,7 @@ export function productoVacio(i = 0) {
 // precioExtra puede ser negativo (un relleno más barato), pero el precio final siempre queda en $1 o más.
 function opcionesDe(v, precio = null) {
   return lista(v, MAX_OPCIONES, (o) => {
-    const n = texto(o?.nombre, 40);
+    const n = texto(o?.nombre, MAX_NOMBRE_PRODUCTO);
     const extra = numero(o?.precioExtra, { min: -5000, max: 5000 }) ?? 0;
     return n ? { nombre: n, precioExtra: precio !== null && precio + extra < 1 ? 0 : extra } : null;
   });
@@ -152,7 +158,7 @@ export function normalizarRegistro(raw) {
     if (ings.length > MAX_INGREDIENTES) errores.push(`"${x?.nombre}": máximo ${MAX_INGREDIENTES} ingredientes.`);
     return {
       id,
-      nombre: texto(x?.nombre, 40),
+      nombre: texto(x?.nombre, MAX_NOMBRE_PRODUCTO),
       descripcion: texto(x?.descripcion, 120),
       emoji: soloEmoji(x?.emoji),
       unidad: texto(x?.unidad, 20) || 'pieza',
