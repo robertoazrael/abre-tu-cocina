@@ -21,7 +21,7 @@ Además incluye:
 
 > Proyecto creado durante el **Deskathon 2026** (tema: *Agentes para todos*). Todos los datos son ficticios.
 
-**Enlaces:** [App](https://abretucocina.com) · [Presentación del proyecto](https://proyecto.abretucocina.com) · [Arquitectura para estudiantes](docs/arquitectura.md) · [Cómo se construyó y buenas prácticas con agentes](docs/como-se-construyo.md)
+**Enlaces:** [App](https://abretucocina.com) · [Presentación del proyecto](https://proyecto.abretucocina.com) · **[Documentación completa](docs/manual.html)** (usuario, administración, técnica con UML y operación; se arma con `npm run docs` desde `docs/manual/`) · [Arquitectura para estudiantes](docs/arquitectura.md) · [Cómo se construyó y buenas prácticas con agentes](docs/como-se-construyo.md)
 
 ## Créditos y transparencia
 
@@ -150,7 +150,7 @@ server/            agente.mjs (Gemini + herramientas) · ejemplo.mjs · http.mjs
 netlify/functions/ api.mjs → /api/* y /m/*
 tests/             node:test
 presentacion/      página de presentación del proyecto (sitio aparte, con formulario de contacto)
-docs/              arquitectura, cómo se construyó, guion del video y checklist de entrega
+docs/              manual.html (documentación completa), manual/ (sus fuentes), arquitectura, cómo se construyó, mudanza
 ```
 
 ## Lo que sigue

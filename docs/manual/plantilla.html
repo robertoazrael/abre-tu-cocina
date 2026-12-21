@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="es-MX">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Abre tu cocina · Documentación</title>
+    <link rel="icon" href="../public/img/icono-32.png" />
+    <!-- Este archivo lo arma scripts/docs.mjs (npm run docs). No lo edites a mano: edita docs/manual/*.md -->
+    <style>
+      :root { --azul: #1645B9; --azul-osc: #0F3590; --chile: #C83146; --maiz: #FFD24D; --crema: #FFFBF1; --tinta: #172448; --tinta2: #4f587a; --borde: #e6d8b8; --suave: #FFF1CC; }
+      * { box-sizing: border-box; }
+      html, body { margin: 0; height: 100%; }
+      body { font: 16px/1.6 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; color: var(--tinta); background: var(--crema); display: grid; grid-template-columns: 300px 1fr; grid-template-rows: auto 1fr; }
+      header { grid-column: 1 / -1; background: var(--azul); color: #fff; display: flex; align-items: center; gap: 12px; padding: 10px 18px; position: sticky; top: 0; z-index: 5; }
+      header img { width: 30px; height: 30px; border-radius: 8px; }
+      header b { font-size: 18px; }
+      header .esp { flex: 1; }
+      header input { width: min(320px, 40vw); padding: 7px 12px; border-radius: 20px; border: 0; font: inherit; }
+      header button, .barra-pag button { background: transparent; color: inherit; border: 1px solid currentColor; border-radius: 16px; padding: 4px 12px; font: inherit; font-size: 14px; cursor: pointer; }
+      #menu-btn { display: none; }
+      nav { overflow: auto; border-right: 1px solid var(--borde); background: #fff; padding: 10px 0 40px; height: calc(100vh - 50px); position: sticky; top: 50px; }
+      nav details { margin: 2px 0; }
+      nav summary { cursor: pointer; font-weight: 700; padding: 6px 16px; color: var(--azul-osc); list-style: none; }
+      nav summary::before { content: '▸ '; }
+      nav details[open] > summary::before { content: '▾ '; }
+      nav a { display: block; padding: 4px 16px 4px 30px; color: var(--tinta); text-decoration: none; font-size: 15px; }
+      nav a:hover { background: var(--suave); }
+      nav a.activa { background: var(--azul); color: #fff; }
+      nav .subs a { padding-left: 46px; font-size: 13.5px; color: var(--tinta2); }
+      main { padding: 24px clamp(16px, 4vw, 56px) 80px; max-width: 1100px; overflow-wrap: anywhere; }
+      .barra-pag { display: flex; gap: 8px; justify-content: flex-end; color: var(--tinta2); font-size: 13px; align-items: center; }
+      h1 { font-size: 30px; line-height: 1.2; margin: 8px 0 18px; }
+      h2 { font-size: 22px; margin: 0; display: inline; }
+      h3 { font-size: 18px; margin: 22px 0 6px; }
+      h4 { margin: 16px 0 4px; }
+      main details.sec { border: 1px solid var(--borde); background: #fff; border-radius: 12px; margin: 14px 0; padding: 0 18px; }
+      main details.sec > summary { cursor: pointer; padding: 14px 0; list-style: none; }
+      main details.sec > summary::before { content: '▸'; display: inline-block; width: 20px; color: var(--chile); }
+      main details.sec[open] > summary::before { content: '▾'; }
+      main details.sec[open] { padding-bottom: 12px; }
+      table { border-collapse: collapse; width: 100%; margin: 10px 0; font-size: 14.5px; display: block; overflow-x: auto; }
+      th, td { border: 1px solid var(--borde); padding: 6px 9px; text-align: left; vertical-align: top; }
+      th { background: var(--suave); }
+      code { background: #f4efe2; padding: 1px 5px; border-radius: 4px; font-size: 0.9em; }
+      pre { background: var(--tinta); color: #f4f1e8; padding: 12px 14px; border-radius: 10px; overflow-x: auto; }
+      pre code { background: none; padding: 0; color: inherit; }
+      blockquote { margin: 12px 0; padding: 8px 16px; border-left: 4px solid var(--maiz); background: var(--suave); border-radius: 0 8px 8px 0; }
+      a { color: var(--chile); }
+      .mermaid { background: #fff; border: 1px dashed var(--borde); border-radius: 10px; padding: 10px; margin: 12px 0; text-align: center; cursor: zoom-in; overflow-x: auto; }
+      .mermaid svg { max-width: 100%; height: auto; }
+      #grande { position: fixed; inset: 0; background: rgba(23, 36, 72, 0.85); display: none; z-index: 20; padding: 20px; cursor: zoom-out; overflow: auto; }
+      #grande.ver { display: block; }
+      #grande > div { background: #fff; border-radius: 12px; padding: 16px; min-width: min-content; }
+      #grande svg { max-width: none !important; width: auto; height: auto; min-width: 900px; }
+      .resultado { padding: 8px 0; border-bottom: 1px solid var(--borde); }
+      .resultado small { color: var(--tinta2); display: block; }
+      mark { background: var(--maiz); }
+      footer { color: var(--tinta2); font-size: 13px; margin-top: 40px; }
+      @media (max-width: 860px) {
+        body { grid-template-columns: 1fr; }
+        #menu-btn { display: inline-block; }
+        nav { display: none; position: fixed; top: 50px; left: 0; right: 0; bottom: 0; height: auto; z-index: 6; }
+        nav.abierto { display: block; }
+      }
+      @media print {
+        header, nav, .barra-pag { display: none; }
+        body { display: block; background: #fff; }
+        main details.sec { border: 0; padding: 0; }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <button id="menu-btn" aria-label="Índice">☰</button>
+      <img src="../public/img/icono-96.png" alt="" />
+      <b>Abre tu cocina · Documentación</b>
+      <span class="esp"></span>
+      <input id="buscar" type="search" placeholder="Buscar en toda la documentación…" aria-label="Buscar" />
+    </header>
+    <nav id="indice" aria-label="Índice"></nav>
+    <main id="pagina"><p>Cargando…</p></main>
+    <div id="grande" role="dialog" aria-label="Diagrama ampliado"><div></div></div>
+
+    <script type="module">
+      import { marked } from 'https://cdn.jsdelivr.net/npm/marked@15/lib/marked.esm.js';
+      import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs';
+
+      const PAGINAS = /*__PAGINAS__*/[];
+      const GENERADO = '__GENERADO__';
+      mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', theme: 'base', themeVariables: { primaryColor: '#FFF1CC', primaryBorderColor: '#1645B9', primaryTextColor: '#172448', lineColor: '#4f587a', fontFamily: 'system-ui, sans-serif' } });
+
+      const $ = (s) => document.querySelector(s);
+      const slug = (t) => t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+      const subtitulos = (p) => [...p.texto.matchAll(/^## (.+)$/gm)].map((m) => m[1].replace(/[*`]/g, ''));
+
+      function pintarIndice(actual) {
+        const grupos = [...new Set(PAGINAS.map((p) => p.grupo))];
+        $('#indice').innerHTML = grupos.map((g) => {
+          const ps = PAGINAS.filter((p) => p.grupo === g);
+          const abierto = ps.some((p) => p.id === actual) || g === 'Inicio';
+          return `<details ${abierto ? 'open' : ''}><summary>${g}</summary>${ps.map((p) => `<a href="#${p.id}" class="${p.id === actual ? 'activa' : ''}">${p.titulo}</a>${p.id === actual ? `<div class="subs">${subtitulos(p).map((s) => `<a href="#${p.id}/${slug(s)}">${s}</a>`).join('')}</div>` : ''}`).join('')}</details>`;
+        }).join('');
+      }
+
+      // Cada «##» queda como sección que se abre y se cierra: primero el panorama, luego el detalle.
+      function secciones(html) {
+        const tmp = document.createElement('div');
+        tmp.innerHTML = html;
+        const salida = document.createElement('div');
+        let actual = salida;
+        for (const n of [...tmp.childNodes]) {
+          if (n.nodeName === 'H2') {
+            const d = document.createElement('details');
+            d.className = 'sec';
+            d.open = true;
+            d.id = slug(n.textContent);
+            const s = document.createElement('summary');
+            s.append(n);
+            d.append(s);
+            salida.append(d);
+            actual = d;
+          } else actual.append(n);
+        }
+        return salida;
+      }
+
+      async function mostrar() {
+        const [id, sec] = decodeURIComponent(location.hash.slice(1)).split('/');
+        const p = PAGINAS.find((x) => x.id === id) || PAGINAS[0];
+        pintarIndice(p.id);
+        $('#indice').classList.remove('abierto');
+        const main = $('#pagina');
+        main.innerHTML = `<div class="barra-pag"><span>${p.grupo}</span><button id="cerrar-todo">Cerrar secciones</button><button id="abrir-todo">Abrir secciones</button></div>`;
+        main.append(secciones(marked.parse(p.texto)));
+        main.insertAdjacentHTML('beforeend', `<footer>Generado el ${GENERADO} con <code>npm run docs</code> a partir de <code>docs/manual/*.md</code>.</footer>`);
+        for (const c of main.querySelectorAll('pre code.language-mermaid')) {
+          const div = document.createElement('div');
+          div.className = 'mermaid';
+          div.textContent = c.textContent;
+          c.parentElement.replaceWith(div);
+        }
+        try { await mermaid.run({ nodes: main.querySelectorAll('.mermaid') }); } catch (e) { console.error(e); }
+        $('#cerrar-todo').onclick = () => main.querySelectorAll('details.sec').forEach((d) => (d.open = false));
+        $('#abrir-todo').onclick = () => main.querySelectorAll('details.sec').forEach((d) => (d.open = true));
+        if (sec) { const d = document.getElementById(sec); if (d) { d.open = true; d.scrollIntoView(); } } else window.scrollTo(0, 0);
+        document.title = `${p.titulo} · Abre tu cocina`;
+      }
+
+      function buscar(q) {
+        q = q.trim().toLowerCase();
+        if (q.length < 3) return mostrar();
+        const main = $('#pagina');
+        const res = PAGINAS.map((p) => ({ p, n: p.texto.toLowerCase().split(q).length - 1 })).filter((x) => x.n).sort((a, b) => b.n - a.n);
+        const trozo = (t) => { const i = t.toLowerCase().indexOf(q); const s = t.slice(Math.max(0, i - 80), i + 120).replace(/[<>]/g, ''); return s.replace(new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'ig'), (m) => `<mark>${m}</mark>`); };
+        main.innerHTML = `<h1>Buscar «${q.replace(/[<>]/g, '')}»</h1>` + (res.length ? res.map(({ p, n }) => `<div class="resultado"><a href="#${p.id}">${p.titulo}</a> <small>${p.grupo} · ${n} vez/veces · …${trozo(p.texto)}…</small></div>`).join('') : '<p>Nada encontrado.</p>');
+      }
+
+      $('#grande').onclick = () => $('#grande').classList.remove('ver');
+      document.addEventListener('click', (e) => {
+        const m = e.target.closest('.mermaid');
+        if (!m || !m.querySelector('svg')) return;
+        $('#grande > div').innerHTML = m.innerHTML;
+        $('#grande').classList.add('ver');
+      });
+      $('#menu-btn').onclick = () => $('#indice').classList.toggle('abierto');
+      $('#buscar').addEventListener('input', (e) => buscar(e.target.value));
+      window.addEventListener('hashchange', () => { $('#buscar').value = ''; mostrar(); });
+      mostrar();
+    </script>
+  </body>
+</html>
