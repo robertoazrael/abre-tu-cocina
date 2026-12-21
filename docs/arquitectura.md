@@ -128,7 +128,7 @@ La lógica está en [`server/http.mjs`](../server/http.mjs):
 ### Fotos, logo y color
 
 - El celular recorta la foto en cuadro (800 × 800, JPEG) antes de subirla: todas se ven parejas, pesan poco y se van sin los datos de dónde se tomaron ([`public/lib/foto.js`](../public/lib/foto.js)).
-- [`server/fotos.mjs`](../server/fotos.mjs) las guarda en Cloudflare R2 si están sus variables; si no, en el mismo almacén. El registro solo lleva el identificador, así que mudarse no cambia ningún menú. Una foto que ya no se usa se borra al guardar la cocina.
+- [`server/fotos.mjs`](../server/fotos.mjs) las guarda en Cloudflare R2 si están sus variables (en `cocinas/<huella de la cocina>/<foto>.jpg`); si no, en el mismo almacén. Las que quedaron en el almacén se pasan a R2 desde /admin → Uso → Espacio. El registro solo lleva el identificador, así que mudarse no cambia ningún menú. Una foto que ya no se usa se borra al guardar la cocina.
 - El color se oscurece hasta que la letra blanca se lea encima ([`public/lib/color.js`](../public/lib/color.js)).
 
 ### Conexión para asistentes
@@ -153,6 +153,13 @@ Lo usa solo el dueño del proyecto ([`server/admin.mjs`](../server/admin.mjs), [
 - **Números:** cuentas, cocinas, menús, pedidos, clientes, cocinas activas, cocinas con más de 10 productos y altas por semana.
 - **Buscar y borrar:** por correo, WhatsApp, alias o enlace. Muestra sus cocinas con pedidos, clientes y lo vendido. Borrar una cocina hace lo mismo que cuando ella la borra. Borrar la cuenta borra además los enlaces sueltos, las sesiones, los códigos, la llave vieja y los contactos apartados, así que puede volver a registrarse. Las dos cosas piden escribir el nombre para confirmar.
 - **Límites** ([`server/limites.mjs`](../server/limites.mjs)): cuántas cocinas por cuenta (2) y cuántos productos por cocina (10) en la cuenta gratis. Se cambian desde el panel y aplican al momento (`ajustes/limites`). Una cuenta puede tener su **excepción** (más cocinas o productos, con fecha de vencimiento opcional): es la base para los planes de pago. Quien ya tenía más de lo permitido lo conserva: puede editar y quitar, pero no agregar. `MAX_PRODUCTOS` (30) sigue siendo el tope para todos.
+- **Salud** ([`server/salud.mjs`](../server/salud.mjs)):
+  - *Servicios:* si Gemini y Resend contestan con su llave (nunca se muestra), dónde viven datos y fotos, asistentes conectados y qué variables están puestas en ese sitio.
+  - *Interruptor de IA* (`ajustes/interruptores`): apaga Gemini para todos sin publicar. La app arma un menú básico y ellas lo completan a mano, sin aviso.
+  - *Versiones:* Node y cada librería instalada (se leen de `package-lock.json`), la última en npm, los avisos de seguridad de osv.dev y el fin de soporte de Node. La revisión se guarda en `admin/salud`.
+  - *Actualizar:* Dependabot (`.github/dependabot.yml`) abre cada lunes una propuesta con lo nuevo y la revisión de GitHub (`.github/workflows/pruebas.yml`) corre las pruebas. Se junta en GitHub y se publica como siempre: los sitios de Netlify no se publican solos.
+  - *Vencimientos* (`admin/vencimientos`): tokens, cuentas gratis y dominios anotados a mano; avisa 30 días antes.
+- **Uso** ([`server/uso.mjs`](../server/uso.mjs), almacén `uso`, un documento por día con hora de Quintana Roo): llamadas a Gemini (bien, con reintento, fallidas, frenadas por límite) y por qué no se usó la IA (a mano, apagada, sin llave); correos enviados contra la capa gratis de Resend (100 al día, 3,000 al mes); llamadas de cada llave de asistente por tipo. Solo cantidades: nunca contactos ni lo que se escribió. *Espacio* lee todos los almacenes cuando se pide y compara las fotos con la capa gratis de R2 (10 GB).
 - **Bitácora** (`admin/bitacora`): quién hizo qué y cuándo. De una cuenta borrada guarda solo una **huella** de su correo y su WhatsApp. Si la persona vuelve a preguntar, se busca su correo en la bitácora y se comprueba el borrado sin haber conservado el dato.
 
 ## 7. Pruebas

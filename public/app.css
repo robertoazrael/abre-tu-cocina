@@ -420,3 +420,9 @@ dialog.guia::backdrop { background: none; }
 .pt-pasos li.hecho { background: var(--ok-bg); color: var(--nopal); opacity: 1; }
 .pt-pasos li.ahora { background: #fff; opacity: 1; outline: 2px solid var(--nopal); }
 .pt-sig { margin: 4px 0 6px; font-size: 14px; font-weight: 700; color: #6b6458; }
+
+/* Dictar el relato */
+.consejo-relato { margin: -4px 0 8px; }
+.fila-relato { display: flex; align-items: center; gap: 10px; margin: 6px 0 12px; }
+.fila-relato > :last-child { margin-left: auto; }
+#dictar.grabando { background: var(--chile); color: #fff; border-color: var(--chile); }

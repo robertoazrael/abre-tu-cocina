@@ -492,8 +492,9 @@ function vistaInicio() {
     </section>
     <div class="tarjeta">
       <label class="campo" for="relato"><span>¿Qué cocinas?</span></label>
-      <textarea id="relato" maxlength="1200" placeholder="Ej. Hago pozole rojo los domingos. El litro me sale en 45 pesos y lo quiero dar en 90…">${h(E.relato)}</textarea>
-      <div class="peq" style="text-align:right"><span id="cuenta">${E.relato.length}</span>/1200</div>
+      <p class="peq consejo-relato">Cuéntalo como se lo dirías a una amiga: qué vendes, qué lleva, cuánto te cuesta, en cuánto lo das y qué días. <b>Entre más le cuentes, más se llena solo tu menú</b>; luego tú revisas los detalles.</p>
+      <textarea id="relato" maxlength="2500" placeholder="Ej. Hago pozole rojo los domingos. El litro me sale en 45 pesos y lo quiero dar en 90…">${h(E.relato)}</textarea>
+      <div class="fila-relato"><button type="button" class="btn sec chico" id="dictar" hidden>🎤 Dictar</button><span class="peq" id="estado-dictado" aria-live="polite"></span><span class="peq"><span id="cuenta">${E.relato.length}</span>/2500</span></div>
       <div id="err"></div>
       <button class="btn prim ancho grande" data-a="entender">Arma tu menú →</button>
       <p class="centro" style="margin:12px 0 0"><button class="btn-txt" data-a="a-mano">Prefiero llenarlo yo</button></p>
@@ -506,11 +507,67 @@ function vistaInicio() {
     ${E.registro ? `<p style="margin-top:18px"><button class="btn sec ancho" data-a="continuar">Seguir con «${h(E.registro.negocio.nombre || 'mi borrador')}»</button></p>` : ''}
   `;
   const ta = document.getElementById('relato');
-  ta.addEventListener('input', () => {
+  const alCambiar = () => {
     E.relato = ta.value;
     document.getElementById('cuenta').textContent = ta.value.length;
     guardar();
-  });
+  };
+  ta.addEventListener('input', alCambiar);
+  prepararDictado(ta, alCambiar);
+}
+
+// Dictar con el reconocimiento de voz del navegador (Chrome, Edge, Safari). Es gratis: no pasa por nuestra IA.
+// En el celular el teclado ya trae micrófono; esto es sobre todo para la computadora.
+let dictado = null;
+function prepararDictado(ta, alCambiar) {
+  const Voz = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const boton = document.getElementById('dictar');
+  const estado = document.getElementById('estado-dictado');
+  dictado?.abort(); // si se volvió a pintar la pantalla a media grabación
+  dictado = null;
+  if (!Voz || !boton) return;
+  boton.hidden = false;
+  const parar = () => dictado?.stop();
+  boton.onclick = () => {
+    if (dictado) return parar();
+    const r = new Voz();
+    r.lang = 'es-MX';
+    r.continuous = true;
+    r.interimResults = true;
+    const base = ta.value ? ta.value.replace(/\s*$/, ' ') : '';
+    let dicho = '';
+    r.onresult = (ev) => {
+      if (!ta.isConnected) return r.abort(); // ya se fue a otra pantalla
+      let tentativo = '';
+      for (let i = ev.resultIndex; i < ev.results.length; i++) {
+        const t = ev.results[i][0].transcript;
+        if (ev.results[i].isFinal) dicho += t.trim() + ' ';
+        else tentativo += t;
+      }
+      ta.value = (base + dicho + tentativo).slice(0, ta.maxLength);
+      alCambiar();
+    };
+    r.onerror = (ev) => {
+      estado.textContent = ev.error === 'not-allowed' || ev.error === 'service-not-allowed' ? 'Da permiso al micrófono para dictar.' : ev.error === 'no-speech' ? 'No te escuché. Toca 🎤 y habla.' : 'No se pudo dictar. Escríbelo.';
+    };
+    r.onend = () => {
+      dictado = null;
+      boton.textContent = '🎤 Dictar';
+      boton.classList.remove('grabando');
+      if (!estado.textContent.startsWith('No') && !estado.textContent.startsWith('Da')) estado.textContent = '';
+      ta.value = ta.value.trimEnd();
+      alCambiar();
+    };
+    try {
+      r.start();
+    } catch {
+      return void (estado.textContent = 'No se pudo dictar. Escríbelo.');
+    }
+    dictado = r;
+    estado.textContent = 'Te escucho… habla con calma.';
+    boton.textContent = '⏹ Ya terminé';
+    boton.classList.add('grabando');
+  };
 }
 
 // ---------------- 1b. Entrar y registrarse ----------------
@@ -870,7 +927,7 @@ async function vistaCuenta() {
   const cuantas = !n && !suelta ? '' : `<p>${n > d.max ? `Tienes ${n}. Ahora el máximo es ${d.max}: las tuyas siguen aquí, pero para empezar otra borra las que no uses.` : `Tienes ${n} de ${d.max}.${n === d.max ? ' Para empezar otra, borra una.' : ''}`}</p>`;
   const borrador = suelta ? `<div class="fila-cocina"><div><b>${h(E.registro.negocio.nombre || 'Sin nombre')}</b><span class="peq">Solo en este celular, sin guardar</span></div><div class="acc"><button class="btn sec chico" data-a="volver-cocina">Seguir</button><button class="btn sec chico" data-a="borrar-cocina" data-id="">Borrar</button></div></div>` : '';
   caja.innerHTML = cuantas + borrador + (n
-    ? misCocinas.map((c) => `<div class="fila-cocina"><div><b>${h(c.registro.negocio.nombre || 'Sin nombre')}</b><span class="peq">${c.slug ? h(c.url.replace(/^https?:\/\//, '')) : 'Todavía sin enlace'}</span></div><div class="acc"><button class="btn sec chico" data-a="abrir-cocina" data-id="${h(c.id)}">${c.id === E.cocinaId ? 'Seguir' : 'Abrir'}</button><button class="btn sec chico" data-a="borrar-cocina" data-id="${h(c.id)}" aria-label="Borrar ${h(c.registro.negocio.nombre || 'esta cocina')}">Borrar</button></div></div>`).join('')
+    ? misCocinas.map((c) => `<div class="fila-cocina"><div><b>${h(c.registro.negocio.nombre || 'Sin nombre')}</b><span class="peq">${c.slug ? h(c.url.replace(/^https?:\/\//, '')) : 'Todavía sin enlace'}</span></div><div class="acc"><button class="btn sec chico" data-a="abrir-cocina" data-id="${h(c.id)}">${c.slug ? 'Abrir' : 'Seguir'}</button><button class="btn sec chico" data-a="borrar-cocina" data-id="${h(c.id)}" aria-label="Borrar ${h(c.registro.negocio.nombre || 'esta cocina')}">Borrar</button></div></div>`).join('')
     : suelta ? '' : '<p class="peq">Todavía no tienes cocinas guardadas.</p>');
   if (!misCocinas.length) return;
   document.getElementById('permisos').hidden = false;
@@ -879,7 +936,9 @@ async function vistaCuenta() {
 }
 let misCocinas = [];
 const cocinaPermisos = () => document.getElementById('cocina-permisos')?.value || misCocinas[0]?.id;
+let permisosVistos = [];
 function pintarPermisos(lista = []) {
+  permisosVistos = lista;
   const caja = document.getElementById('lista-permisos');
   if (caja) caja.innerHTML = lista.map((p) => `<div class="fila-cocina"><div><b>${h(p.nombre)}</b><span class="peq">Con permiso desde el ${h(fechaLarga(p.creado.slice(0, 10)))}</span></div><button class="btn sec chico" data-a="permiso-quitar" data-id="${h(p.id)}">Quitar</button></div>`).join('');
 }
@@ -2190,6 +2249,8 @@ document.addEventListener('click', async (ev) => {
     case 'foto-sin-cuenta':
       return void ventana('<h3>Guarda tus fotos</h3><p>Crea tu cuenta gratis y tus fotos quedan guardadas. No se pierde lo que llevas.</p><button class="btn prim ancho grande" data-a="ir-registro" data-cierra style="margin-bottom:10px">Crear mi cuenta</button>', 'Ahora no');
     case 'permiso-crear': {
+      const nombre = document.getElementById('nombre-asistente').value.trim() || 'Mi asistente';
+      if (permisosVistos.some((p) => p.nombre.toLowerCase() === nombre.toLowerCase()) && !confirm(`${nombre} ya tiene una llave. Si creas otra, la de ahora deja de servir y tendrás que pegar la nueva en ${nombre}. ¿Crear otra?`)) return;
       const x = await api('/api/permisos', { cocina: cocinaPermisos(), accion: 'crear', nombre: document.getElementById('nombre-asistente').value }).catch(() => ({ d: {} }));
       if (!x.ok) return toast(x.d.error || 'No se pudo. Revisa tu internet.');
       pintarPermisos(x.d.permisos);

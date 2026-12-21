@@ -1,0 +1,21 @@
+# Dependabot revisa cada semana si hay versiones nuevas o arreglos de seguridad y abre una pull request
+# por cada una. La revisión de pruebas (.github/workflows/pruebas.yml) corre sola en cada una.
+# Se revisa y se junta desde GitHub; después se publica como siempre (npm run deploy:app).
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      timezone: America/Cancun
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "Actualiza"
+    groups:
+      menores:
+        update-types: [minor, patch]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly

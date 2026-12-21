@@ -4,6 +4,10 @@
   "private": true,
   "type": "module",
   "description": "Convierte tu sazón en un negocio: menú, cartel, costos y pedidos para cocinas caseras.",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/robertoazrael/abre-tu-cocina"
+  },
   "scripts": {
     "dev": "node --env-file-if-exists=.env server/servidor.mjs",
     "start": "node server/servidor.mjs",

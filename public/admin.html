@@ -36,6 +36,8 @@
         <nav class="pestanas" role="tablist">
           <button data-p="numeros" class="activa">Números</button>
           <button data-p="buscar">Buscar y borrar</button>
+          <button data-p="uso">Uso</button>
+          <button data-p="salud">Salud <span id="pend-salud" class="etiqueta mal" hidden></span></button>
           <button data-p="bitacora">Bitácora</button>
         </nav>
 
@@ -50,6 +52,9 @@
           <div id="resultados"></div>
           <div id="detalle"></div>
         </div>
+
+        <div id="p-uso" hidden></div>
+        <div id="p-salud" hidden></div>
 
         <div id="p-bitacora" hidden>
           <form id="f-bitacora" class="fila">

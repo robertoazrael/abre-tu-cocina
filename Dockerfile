@@ -12,7 +12,8 @@ WORKDIR /app
 ENV NODE_ENV=production PORT=8080 DATOS_DIR=/datos DIR_PUBLICO=/app/.publicar
 COPY --from=construir /app/node_modules ./node_modules
 COPY --from=construir /app/.publicar ./.publicar
-COPY package.json ./
+# package-lock.json: el panel (/admin → Salud) lee de ahí las versiones instaladas
+COPY package.json package-lock.json ./
 COPY public ./public
 COPY server ./server
 COPY scripts ./scripts

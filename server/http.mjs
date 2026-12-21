@@ -46,7 +46,9 @@ import { subirFoto, verFoto, baseFotos } from './fotos.mjs';
 import { permisos, permisoDe, atenderAsistente, especificacion } from './asistentes.mjs';
 import { llavePublica } from './avisos.mjs';
 import { publicar, obtenerFicha, htmlMenu, huellaDispositivo, resumen } from './menus.mjs';
-import { pedirCodigoAdmin, entrarAdmin, sesionAdmin, salirAdmin, buscar, verCuenta, borrarCocinaAdmin, borrarCuentaAdmin, numeros, verBitacora, cambiarLimitesAdmin, excepcionAdmin } from './admin.mjs';
+import { pedirCodigoAdmin, entrarAdmin, sesionAdmin, salirAdmin, buscar, verCuenta, borrarCocinaAdmin, borrarCuentaAdmin, numeros, verBitacora, cambiarLimitesAdmin, excepcionAdmin, interruptoresAdmin, quitarAsistenteAdmin, pasarFotosAdmin, vencimientoAdmin } from './admin.mjs';
+import { anotarIA, anotarAsistente } from './uso.mjs';
+import { interruptores, verVersiones, revisarVersiones, servicios, vencimientos, pendientesSalud, resumenUso, medirEspacio, verEspacio } from './salud.mjs';
 
 const VENTANA_MS = 10 * 60 * 1000;
 const POR_IP = Number(process.env.LIMITE_POR_IP || 20); // solicitudes con IA por IP cada 10 min
@@ -116,7 +118,13 @@ function direccionPropia(url, sitio) {
   return d.replace(/\/+$/, '');
 }
 
-const hayIA = () => Boolean(process.env.GEMINI_API_KEY) && process.env.MODO_EJEMPLO !== '1';
+// La IA se puede apagar desde el panel (/admin → Salud) sin publicar: las cocineras siguen llenando a mano.
+// Para contar en el panel qué hace cada asistente (server/uso.mjs). Los nombres son los de su especificación.
+const TIPOS_ASISTENTE = {
+  'GET /menu': 'verMenu', 'GET /pedidos': 'verPedidos', 'POST /pedidos': 'anotarPedido', 'POST /pedidos/estado': 'avanzarPedido',
+  'POST /precio': 'cambiarPrecio', 'POST /destacar': 'destacarProducto', 'POST /existencias': 'ponerExistencias', 'POST /pausa': 'pausarPedidos',
+};
+const hayIA = async () => Boolean(process.env.GEMINI_API_KEY) && process.env.MODO_EJEMPLO !== '1' && !(await interruptores()).iaApagada;
 
 /**
  * @param {Request} req
@@ -182,7 +190,15 @@ export async function manejar(req, { ip = 'local', plantilla, sitio } = {}) {
       if (!limitar(ip, porAsistente, 200)) return json(429, { error: 'Demasiadas solicitudes. Espera unos minutos.' });
       const a = await permisoDe(req.headers.get('authorization'));
       if (!a) return json(401, { error: 'Llave no válida o cancelada.' });
-      return json(200, await atenderAsistente(a, req.method, ruta.slice(7), req.method === 'POST' ? await leerJSON(req) : null));
+      const tipo = TIPOS_ASISTENTE[`${req.method} ${ruta.slice(7)}`] || 'otro';
+      try {
+        const r = await atenderAsistente(a, req.method, ruta.slice(7), req.method === 'POST' ? await leerJSON(req) : null);
+        await anotarAsistente({ llave: a.llave, cocina: a.cocina.id, tipo, ok: true });
+        return json(200, r);
+      } catch (e) {
+        await anotarAsistente({ llave: a.llave, cocina: a.cocina.id, tipo, ok: false });
+        throw e;
+      }
     }
 
     // ---------- Panel de pedidos ----------
@@ -297,6 +313,12 @@ export async function manejar(req, { ip = 'local', plantilla, sitio } = {}) {
         if (que === 'cuenta') return json(200, await verCuenta(url.searchParams.get('id')));
         if (que === 'bitacora') return json(200, await verBitacora(url.searchParams.get('q')));
         if (que === 'limites') return json(200, await limitesGenerales());
+        if (que === 'salud/versiones') return json(200, await verVersiones());
+        if (que === 'salud/servicios') return json(200, await servicios());
+        if (que === 'salud/vencimientos') return json(200, await vencimientos());
+        if (que === 'salud/pendientes') return json(200, await pendientesSalud());
+        if (que === 'uso') return json(200, await resumenUso());
+        if (que === 'uso/espacio') return json(200, { espacio: await verEspacio() });
       }
       if (req.method === 'POST') {
         if (que === 'salir') return json(200, { ok: true, hecho: (await salirAdmin(a), true) });
@@ -304,6 +326,12 @@ export async function manejar(req, { ip = 'local', plantilla, sitio } = {}) {
         if (que === 'borrar-cuenta') return json(200, await borrarCuentaAdmin(a, (await leerJSON(req)) || {}));
         if (que === 'limites') return json(200, await cambiarLimitesAdmin(a, (await leerJSON(req)) || {}));
         if (que === 'excepcion') return json(200, await excepcionAdmin(a, (await leerJSON(req)) || {}));
+        if (que === 'salud/revisar') return json(200, await revisarVersiones());
+        if (que === 'uso/pasar-fotos') return json(200, await pasarFotosAdmin(a));
+        if (que === 'uso/espacio') return json(200, { espacio: await medirEspacio() });
+        if (que === 'salud/interruptores') return json(200, await interruptoresAdmin(a, (await leerJSON(req)) || {}));
+        if (que === 'salud/quitar-asistente') return json(200, await quitarAsistenteAdmin(a, (await leerJSON(req)) || {}));
+        if (que === 'salud/vencimiento') return json(200, await vencimientoAdmin(a, (await leerJSON(req)) || {}));
       }
       return json(404, { error: 'No encontrado' });
     }
@@ -329,11 +357,13 @@ export async function manejar(req, { ip = 'local', plantilla, sitio } = {}) {
     // ---------- Agente ----------
     if (ruta === '/api/agente') {
       if (req.method === 'GET') {
-        return json(200, { ok: true, ia: hayIA(), cocinasMax: LIMITE_COCINAS(), limites: await limitesGenerales(), modelo: (process.env.GEMINI_MODEL || 'gemini-flash-lite-latest').split(',')[0] });
+        return json(200, { ok: true, ia: await hayIA(), cocinasMax: LIMITE_COCINAS(), limites: await limitesGenerales(), modelo: (process.env.GEMINI_MODEL || 'gemini-flash-lite-latest').split(',')[0] });
       }
       if (req.method !== 'POST') return json(405, { error: 'Método no permitido' });
       const entrada = await leerJSON(req);
-      const conIA = entrada?.ejemplo !== true && hayIA();
+      const conIA = entrada?.ejemplo !== true && (await hayIA());
+      // Para el panel: sin IA, ¿por qué? (la app manda «ejemplo» cuando la IA está apagada o si ella prefiere llenarlo)
+      if (!conIA) await anotarIA((await interruptores()).iaApagada ? 'apagada' : !process.env.GEMINI_API_KEY || process.env.MODO_EJEMPLO === '1' ? 'sinLlave' : 'manual');
 
       let s = null;
       if (conIA) {
@@ -342,8 +372,8 @@ export async function manejar(req, { ip = 'local', plantilla, sitio } = {}) {
         if (entrada?.accion === 'entender' && quedanCocinas(s.prospecto) <= 0) {
           return json(403, { error: `Ya armaste tus ${LIMITE_COCINAS()} cocinas gratis con este contacto. Puedes seguir corrigiéndolas, o registrar otro número.`, cupo: true });
         }
-        if (!limitar(ip)) return json(429, { error: 'Vas muy rápido. Espera unos minutos.', manual: true });
-        if (usadasGemini >= TOPE_INSTANCIA) return json(429, { error: 'Hay mucha gente usando el servicio ahora.', manual: true });
+        if (!limitar(ip)) return json(429, (await anotarIA('limitada'), { error: 'Vas muy rápido. Espera unos minutos.', manual: true }));
+        if (usadasGemini >= TOPE_INSTANCIA) return json(429, (await anotarIA('limitada'), { error: 'Hay mucha gente usando el servicio ahora.', manual: true }));
         usadasGemini++;
       }
 
@@ -357,10 +387,12 @@ export async function manejar(req, { ip = 'local', plantilla, sitio } = {}) {
         if (conIA && entrada.accion === 'entender') await contarCocina(s.clave);
         const quedan = s ? quedanCocinas((await sesion(token))?.prospecto || s.prospecto) : null;
         if (r.intentos?.some((x) => !x.ok)) console.warn('[agente] hubo relevo', JSON.stringify(r.intentos));
+        if (conIA) await anotarIA(r.intentos?.some((x) => !x.ok) ? 'relevo' : 'ok');
         return json(200, { ...r, quedan });
       } catch (e) {
         // Nunca se registran llaves ni el cuerpo completo.
         console.error('[agente]', e.message, e.status || '', e.upstream ? 'gemini' : '');
+        if (conIA) await anotarIA('falla');
         if (e.upstream) return json(502, { error: 'No pudimos leer tu texto ahora. Puedes llenar tu menú a mano.', manual: true });
         throw e;
       }

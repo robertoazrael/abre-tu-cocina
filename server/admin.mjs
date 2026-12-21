@@ -14,6 +14,8 @@ import { leer, guardar, borrar, cambiar, crear, listar } from './almacen.mjs';
 import { mandarCodigo, comprobar } from './acceso.mjs';
 import { limpiarCorreo, normalizarWhatsApp, soltarContacto, buscarContacto } from './prospectos.mjs';
 import { borrarCocina } from './cocinas.mjs';
+import { ponerInterruptores, quitarAsistente, cambiarVencimiento, asistentesConectados } from './salud.mjs';
+import { pasarFotosAR2 } from './fotos.mjs';
 import { limitesGenerales, limitesDe, cambiarGenerales, ponerExcepcion, excepcionDe, TOPE } from './limites.mjs';
 
 const VIVE_MS = 12 * 3600 * 1000;
@@ -233,7 +235,22 @@ export async function numeros() {
   for (const { valor: p } of cuentas) if (p?.creado) altas.set(semana(p.creado), (altas.get(semana(p.creado)) || 0) + 1);
   const productos = cocinas.map((x) => (x.valor?.registro?.productos || []).length);
   const lim = await limitesGenerales();
+  // Quién usa su asistente (Muse, Dots…) y quién no: para saber a quién ofrecerle qué.
+  const porCocina = new Map();
+  for (const x of await asistentesConectados()) {
+    const c = porCocina.get(x.cocina) || { cocina: x.cocina, cocinaNombre: x.cocinaNombre, alias: x.alias, cuenta: x.cuenta, asistentes: [], llamadas: 0, fallas: 0, tipos: {}, ultimo: null };
+    c.asistentes.push({ nombre: x.nombre, llamadas: x.uso.n });
+    c.llamadas += x.uso.n;
+    c.fallas += x.uso.falla;
+    for (const [t, n] of Object.entries(x.uso.tipos)) c.tipos[t] = (c.tipos[t] || 0) + n;
+    if (x.uso.ultimo && (!c.ultimo || x.uso.ultimo > c.ultimo)) c.ultimo = x.uso.ultimo;
+    porCocina.set(x.cocina, c);
+  }
+  const asistentes = [...porCocina.values()].sort((a, b) => b.llamadas - a.llamadas || (a.cocinaNombre < b.cocinaNombre ? -1 : 1));
   return {
+    asistentes,
+    cocinasConAsistente: asistentes.length,
+    cocinasQueUsanAsistente: asistentes.filter((x) => x.llamadas).length,
     cuentas: cuentas.filter((x) => x.valor).length,
     cuentasConCorreo: cuentas.filter((x) => x.valor?.correoVerificado).length,
     cocinas: cocinas.filter((x) => x.valor).length,
@@ -270,4 +287,30 @@ export async function excepcionAdmin(a, e) {
   const x = await ponerExcepcion(e.cuenta, e);
   await anotar(a.correo, x ? 'puso una excepción de límites' : 'quitó la excepción de límites', { cuenta: e.cuenta, motivo: x?.nota || limpiarMotivo(e?.nota), cifras: x ? { cocinas: x.cocinas || 'general', productos: x.productos || 'general', hasta: x.hasta || 'sin fecha' } : undefined });
   return { ok: true, excepcion: x };
+}
+
+// ---------- Salud técnica (server/salud.mjs) ----------
+
+export async function interruptoresAdmin(a, e) {
+  const x = await ponerInterruptores(e);
+  await anotar(a.correo, x.iaApagada ? 'apagó la IA' : 'prendió la IA', { motivo: limpiarMotivo(e?.motivo) });
+  return { ok: true, ...x };
+}
+
+export async function quitarAsistenteAdmin(a, e) {
+  const r = await quitarAsistente(e);
+  await anotar(a.correo, 'desconectó un asistente', { cuenta: e?.cuenta, motivo: limpiarMotivo(e?.motivo), cifras: { asistente: limpiarMotivo(e?.nombre).slice(0, 40) } });
+  return r;
+}
+
+export async function pasarFotosAdmin(a) {
+  const r = await pasarFotosAR2();
+  if (r.pasadas || r.fallas) await anotar(a.correo, 'pasó fotos a R2', { cifras: r });
+  return r;
+}
+
+export async function vencimientoAdmin(a, e) {
+  const r = await cambiarVencimiento(e);
+  await anotar(a.correo, e?.quitar ? 'quitó un vencimiento' : 'anotó un vencimiento', e?.quitar ? {} : { cifras: { servicio: limpiarMotivo(e?.servicio).slice(0, 60), vence: e?.vence } });
+  return r;
 }
