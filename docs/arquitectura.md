@@ -145,6 +145,16 @@ El menú público se serializa en JSON, se codifica en base64url y viaja en el `
 
 Esa vista previa **no acepta pedidos**. Antes había un kit descargable que los guardaba en `localStorage`: así se perdió el primer pedido real, porque solo existía en ese aparato. Ahora todo pedido vive en el servidor.
 
+### Panel de administración: `/admin`
+
+Lo usa solo el dueño del proyecto ([`server/admin.mjs`](../server/admin.mjs), [`public/admin.js`](../public/admin.js)). Vive en el mismo repo y el mismo sitio porque lee y borra los mismos datos con el mismo `almacen.mjs`. Separarlo obligaría a abrir una API más hacia los datos.
+
+- **Entrar:** código de 6 números al correo, igual que las cocineras, pero solo llega a los correos de `ADMIN_CORREOS`. A cualquier otro se le contesta lo mismo y no se manda nada. La sesión dura 12 horas y deja de valer si el correo sale de la lista.
+- **Números:** cuentas, cocinas, menús, pedidos, clientes, cocinas activas, cocinas con más de 10 productos y altas por semana.
+- **Buscar y borrar:** por correo, WhatsApp, alias o enlace. Muestra sus cocinas con pedidos, clientes y lo vendido. Borrar una cocina hace lo mismo que cuando ella la borra. Borrar la cuenta borra además los enlaces sueltos, las sesiones, los códigos, la llave vieja y los contactos apartados, así que puede volver a registrarse. Las dos cosas piden escribir el nombre para confirmar.
+- **Límites** ([`server/limites.mjs`](../server/limites.mjs)): cuántas cocinas por cuenta (2) y cuántos productos por cocina (10) en la cuenta gratis. Se cambian desde el panel y aplican al momento (`ajustes/limites`). Una cuenta puede tener su **excepción** (más cocinas o productos, con fecha de vencimiento opcional): es la base para los planes de pago. Quien ya tenía más de lo permitido lo conserva: puede editar y quitar, pero no agregar. `MAX_PRODUCTOS` (30) sigue siendo el tope para todos.
+- **Bitácora** (`admin/bitacora`): quién hizo qué y cuándo. De una cuenta borrada guarda solo una **huella** de su correo y su WhatsApp. Si la persona vuelve a preguntar, se busca su correo en la bitácora y se comprueba el borrado sin haber conservado el dato.
+
 ## 7. Pruebas
 
 ```bash

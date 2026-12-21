@@ -34,7 +34,7 @@ for (const p of codigo) {
   let s = await readFile(p, 'utf8');
   const antes = s;
   s = s.replace(/(from\s+|import\()(['"])(\.{1,2}\/[^'"]+?\.m?js)(\?v=\w+)?\2/g, (_, a, q, r) => `${a}${q}${conVersion(r)}${q}`);
-  s = s.replace(/((?:src|href)=")(\/(?:app\.js|app\.css))(\?v=\w+)?"/g, (_, a, r) => `${a}${conVersion(r)}"`);
+  s = s.replace(/((?:src|href)=")(\/(?:app\.js|app\.css|admin\.js|admin\.css))(\?v=\w+)?"/g, (_, a, r) => `${a}${conVersion(r)}"`);
   if (s !== antes) await writeFile(p, s);
 }
 console.log(`Listo: ${DESTINO}/ con versión ${v}`);

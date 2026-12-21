@@ -176,6 +176,8 @@ details.tarjeta summary .ico { font-size: 24px; }
 
 .toast { position: fixed; left: 50%; bottom: 96px; transform: translateX(-50%); background: var(--tinta); color: #fff; padding: 10px 16px; border-radius: 12px; font-weight: 650; font-size: 16px; z-index: 50; box-shadow: var(--sombra); }
 .error-caja { background: #fdecea; color: #8a1c10; border-radius: 12px; padding: 12px 14px; margin: 10px 0; font-size: 16px; }
+.aviso-productos { background: var(--suave); color: var(--tinta); border-radius: 12px; padding: 12px 14px; margin: 10px 0; font-size: 16px; }
+.aviso-productos p, .error-caja.limite p { margin: 0; }
 .modo { display: flex; align-items: center; gap: 8px; font-size: 15px; color: var(--tinta2); margin: 10px 0 0; }
 
 .recursos { list-style: none; padding: 0; margin: 10px 0 0; display: grid; gap: 8px; }
