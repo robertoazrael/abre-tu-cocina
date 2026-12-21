@@ -23,7 +23,7 @@
   },
   "license": "MIT",
   "dependencies": {
-    "@netlify/blobs": "^11.1.13",
+    "@netlify/blobs": "^11.1.14",
     "qrcode-generator": "^2.0.4"
   }
 }
