@@ -29,7 +29,7 @@ a { color: var(--chile); }
 
 .barra { position: sticky; top: 0; z-index: 10; display: flex; align-items: center; gap: 10px; padding: 10px 16px; background: rgba(255, 248, 238, 0.92); backdrop-filter: blur(8px); border-bottom: 1px solid var(--borde); }
 .marca { font: 700 19px/1 var(--serif); letter-spacing: -0.2px; display: flex; align-items: center; gap: 8px; text-decoration: none; color: var(--tinta); }
-.marca .olla { font-size: 22px; }
+.marca .olla { width: 30px; height: 30px; border-radius: 8px; flex: none; }
 .barra .esp { flex: 1; }
 .pastilla { max-width: 130px; overflow: hidden; text-overflow: ellipsis; font-size: 15px; font-weight: 700; padding: 4px 9px; border-radius: 99px; background: var(--suave); color: var(--tinta2); white-space: nowrap; }
 .pastilla.ia { background: #e6efff; color: #24489a; }
