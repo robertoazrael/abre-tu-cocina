@@ -1253,7 +1253,7 @@ function tarjetaProducto(p, i) {
     ${preguntasDe(b)}
     <div class="producto-cab">
       ${botonFoto(i, p.foto)}
-      <label class="campo" style="flex:1"><span>Producto ${i + 1}</span><input type="text" data-p="${b}.nombre" data-t="s" value="${val(p.nombre)}" maxlength="40" placeholder="Ej. Pozole rojo"></label>
+      <label class="campo" style="flex:1"><span>Producto ${i + 1}</span><input type="text" data-p="${b}.nombre" data-t="s" value="${val(p.nombre)}" maxlength="60" placeholder="Ej. Pozole rojo"></label>
     </div>
     ${p.foto ? `<p style="margin:0 0 8px"><button class="btn-txt" data-a="quitar-foto" data-v="${i}">Quitar foto</button> ${duda('foto')}</p>` : `<div class="fila"><label class="campo emoji-in"><span>Dibujo</span><input type="text" data-p="${b}.emoji" data-t="s" value="${val(p.emoji)}" maxlength="8" placeholder="🍽️"></label><p class="peq" style="flex:4;align-self:center">Sale mientras no tengas foto. ${duda('foto')}</p></div>`}
     ${campo(`${b}.descripcion`, 'Descripción (opcional)', { max: 120, ph: 'Una línea que antoje' })}
@@ -1264,7 +1264,7 @@ function tarjetaProducto(p, i) {
       <summary>🫔 ¿Tienes de varios sabores? ${duda('opciones')}</summary>
       ${(p.opciones || []).map((o, k) => `
         <div class="ing">
-          <input type="text" data-p="${b}.opciones.${k}.nombre" data-t="s" value="${val(o.nombre)}" maxlength="40" placeholder="Ej. De queso">
+          <input type="text" data-p="${b}.opciones.${k}.nombre" data-t="s" value="${val(o.nombre)}" maxlength="60" placeholder="Ej. De queso">
           <button class="quitar" data-a="quitar-op" data-i="${i}" data-k="${k}" aria-label="Quitar">×</button>
         </div>`).join('')}
       ${(p.opciones || []).length < MAX_OPCIONES ? `<button class="btn-txt" data-a="agregar-op" data-i="${i}">+ Agregar uno</button>` : ''}

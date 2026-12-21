@@ -482,6 +482,11 @@ async function tocar(ev) {
       return mandar({ accion: 'pagado', id, pagado: true });
     case 'estado': {
       const p = P.pedidos.find((x) => x.id === id);
+      // No se le impide, pero si es para otro día se le pregunta: no vaya a avisarle al cliente antes de tiempo.
+      if (['listo', 'entregado'].includes(v) && p.estado !== 'entregado' && p.dia && p.dia > dentroDe(0)) {
+        const para = `Este pedido es para el ${fechaLarga(p.dia)}${p.hora ? ` a las ${hora12(p.hora)}` : ''}, todavía no es el día.`;
+        if (!confirm(v === 'listo' ? `${para} ¿Seguro que ya está listo? ${p.nombre} va a ver que ya puede ${p.modo === 'domicilio' ? 'recibirlo' : 'pasar por él'}.` : `${para} ¿Seguro que ya lo entregaste?`)) return;
+      }
       b.disabled = true;
       // Al regresar un pedido entregado se borra también el «pagado» que se puso en ese mismo botón.
       const pagado = b.dataset.pagado === 'true' ? true : (p.estado === 'entregado' && v === 'listo' && p.pago === 'efectivo') || v === 'por_pagar' ? false : undefined;

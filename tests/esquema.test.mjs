@@ -93,3 +93,13 @@ test('un relleno puede costar menos, pero nunca queda en cero ni negativo', () =
   const { registro } = normalizarRegistro({ negocio: { nombre: 'X' }, productos: [{ nombre: 'Gordita', precioManual: 25, opciones: [{ nombre: 'Frijol', precioExtra: -5 }, { nombre: 'Error', precioExtra: -40 }] }] });
   assert.deepEqual(menuPublico(registro).menu.productos[0].opciones.map((o) => o.precioExtra), [-5, 0]);
 });
+
+test('un nombre largo se corta en palabra completa, hasta 60 caracteres', () => {
+  const reg = structuredClone(PRESETS.pozole);
+  reg.productos[0].nombre = 'Rosca de Reyes de tres leches con nueces y arándanos';
+  assert.equal(normalizarRegistro(reg).registro.productos[0].nombre, 'Rosca de Reyes de tres leches con nueces y arándanos');
+  reg.productos[0].nombre = 'Rosca de Reyes de tres leches con nueces, arándanos y chispas de chocolate';
+  const n = normalizarRegistro(reg).registro.productos[0].nombre;
+  assert.ok(n.length <= 60);
+  assert.equal(n, 'Rosca de Reyes de tres leches con nueces, arándanos');
+});
