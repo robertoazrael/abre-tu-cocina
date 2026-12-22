@@ -40,7 +40,7 @@ No se hace ningún paso de esta guía hasta que esto quede resuelto:
 3. Corregir la causa y, ya con el consumo bajo, quitar el límite en hPanel (se puede una vez por semana).
 4. Dejar pasar unos días con la gráfica tranquila. Entonces sí, el paso 1 (staging).
 
-**Revisión del 21 de diciembre de 2026 (por SSH, con `sar`):** del 13 al 21 de diciembre la CPU promedió 5–7 % de uso por día, con robo del hipervisor (*steal*) de 1–3 %, y el servidor se reinició el 18. La causa de noviembre ya no está presente. Falta confirmar en hPanel que el límite ya no esté activo (o quitarlo) antes del paso 1.
+**Revisión del 21 de diciembre de 2026 (por SSH, con `sar`):** del 13 al 21 de diciembre la CPU promedió 5–7 % de uso por día, con robo del hipervisor (*steal*) de 1–3 %, y el servidor se reinició el 18. La causa de noviembre ya no está presente. En hPanel → Uso del servidor la gráfica de CPU está plana (menos de 10 %) del 24 de noviembre al 21 de diciembre y no aparece ningún límite ni botón para quitarlo: **resuelto**. La causa de mediados de noviembre no quedó registrada; si vuelve el correo, repetir los pasos de arriba.
 
 Abre tu cocina pesa poco (en la prueba local usó ~20 MB de RAM y casi nada de CPU, y aquí queda topado a 0.5 CPU en producción y 0.25 en pruebas), pero la *consulta* de Mis pedidos cada 8 segundos es tráfico constante. Si la CPU del VPS ya está al límite, conviene subir de plan (KVM 2) o quedarse en Netlify por ahora.
 
