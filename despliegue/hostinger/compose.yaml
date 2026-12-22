@@ -1,0 +1,31 @@
+# Abre tu cocina en el VPS: un contenedor por ambiente, sin puertos al host (lo alcanza el nginx-proxy por la red
+# de Docker). deploy.sh copia este archivo a ~/abretucocina/<ambiente>/ y escribe compose.env con las variables.
+# Límites de CPU y memoria para que un pico de Abre tu cocina nunca le quite recursos a CronoDent, n8n o Mis Cuentas.
+services:
+  app:
+    image: ${IMAGEN}
+    container_name: ${CONTENEDOR}
+    restart: unless-stopped
+    env_file: [.env]
+    environment:
+      DATOS_DIR: /datos
+      PORT: "8080"
+      CONFIAR_PROXY: "1"
+      NODE_OPTIONS: --max-old-space-size=${HEAP_MB}
+    volumes:
+      - ./datos:/datos
+    networks: [proxy]
+    mem_limit: ${MEMORIA}
+    cpus: ${CPUS}
+    pids_limit: 128
+    read_only: true
+    tmpfs: [/tmp:size=16m]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    logging:
+      driver: json-file
+      options: { max-size: 10m, max-file: "3" }
+networks:
+  proxy:
+    external: true
+    name: ${RED}

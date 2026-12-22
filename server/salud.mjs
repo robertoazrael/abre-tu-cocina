@@ -123,7 +123,7 @@ export const VARIABLES = [
   ['CLAVE_ADMIN', 'Clave vieja: CSV de cuentas y cambio de correo por script', true],
   ['URL_PUBLICA', 'Dirección propia para los botones de los correos', false],
   ['LIMITE_COCINAS', 'Cuántas veces usa la IA cada cuenta (si falta: 10)', false],
-  ['LIMITE_TOTAL', 'Tope de llamadas a Gemini por servidor (si falta: 300)', false],
+  ['LIMITE_TOTAL', 'Tope de llamadas a Gemini por servidor y por día (si falta: 300)', false],
   ['LIMITE_POR_IP', 'Usos de IA por IP cada 10 minutos (si falta: 20)', false],
   ['R2_CUENTA', 'Fotos en Cloudflare R2 (si falta, se guardan con lo demás)', false],
   ['R2_LLAVE', 'Llave de Cloudflare R2 para las fotos', true],
@@ -131,6 +131,7 @@ export const VARIABLES = [
   ['R2_ESPACIO', 'Espacio (bucket) de las fotos', false],
   ['FOTOS_URL', 'Dirección pública de las fotos', false],
   ['MODO_EJEMPLO', 'Si vale 1, todo funciona sin IA ni correos (solo para pruebas)', false],
+  ['SOLO_LECTURA', 'Si vale 1, nada se guarda (solo durante una mudanza)', false],
 ];
 
 async function probarGemini() {

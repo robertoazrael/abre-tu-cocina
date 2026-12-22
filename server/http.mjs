@@ -52,9 +52,18 @@ import { interruptores, verVersiones, revisarVersiones, servicios, vencimientos,
 
 const VENTANA_MS = 10 * 60 * 1000;
 const POR_IP = Number(process.env.LIMITE_POR_IP || 20); // solicitudes con IA por IP cada 10 min
-const TOPE_INSTANCIA = Number(process.env.LIMITE_TOTAL || 300); // llamadas reales a Gemini por instancia
+// Llamadas reales a Gemini por servidor y por día (UTC). En Netlify cada instancia vive poco; en un servidor
+// propio vive meses, así que el tope se reinicia cada día en lugar de bloquear la IA para siempre.
+const TOPE_DIA = () => Number(process.env.LIMITE_TOTAL || 300);
 const visitas = new Map();
-let usadasGemini = 0;
+const gemini = { dia: '', n: 0 };
+function quedaGemini() {
+  const hoy = new Date().toISOString().slice(0, 10);
+  if (gemini.dia !== hoy) Object.assign(gemini, { dia: hoy, n: 0 });
+  if (gemini.n >= TOPE_DIA()) return false;
+  gemini.n++;
+  return true;
+}
 
 function limitar(ip, mapa = visitas, max = POR_IP) {
   const ahora = Date.now();
@@ -133,6 +142,10 @@ const hayIA = async () => Boolean(process.env.GEMINI_API_KEY) && process.env.MOD
 export async function manejar(req, { ip = 'local', plantilla, sitio } = {}) {
   const url = new URL(req.url);
   const ruta = url.pathname.replace(/\/+$/, '') || '/';
+  // Durante una mudanza: se puede ver todo, pero nada se guarda, para que no se pierda nada entre las dos casas.
+  if (process.env.SOLO_LECTURA === '1' && !['GET', 'HEAD', 'OPTIONS'].includes(req.method)) {
+    return json(503, { error: 'Estamos cambiando de casa unos minutos. Intenta de nuevo en un rato: no se perdió nada.' }, { 'retry-after': '300' });
+  }
   try {
     // ---------- Menús con enlace corto ----------
     const m = ruta.match(/^\/m\/([a-z0-9-]{1,60})(\/menu\.json)?$/);
@@ -373,8 +386,7 @@ export async function manejar(req, { ip = 'local', plantilla, sitio } = {}) {
           return json(403, { error: `Ya armaste tus ${LIMITE_COCINAS()} cocinas gratis con este contacto. Puedes seguir corrigiéndolas, o registrar otro número.`, cupo: true });
         }
         if (!limitar(ip)) return json(429, (await anotarIA('limitada'), { error: 'Vas muy rápido. Espera unos minutos.', manual: true }));
-        if (usadasGemini >= TOPE_INSTANCIA) return json(429, (await anotarIA('limitada'), { error: 'Hay mucha gente usando el servicio ahora.', manual: true }));
-        usadasGemini++;
+        if (!quedaGemini()) return json(429, (await anotarIA('limitada'), { error: 'Hay mucha gente usando el servicio ahora.', manual: true }));
       }
 
       try {

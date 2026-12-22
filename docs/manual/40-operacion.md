@@ -110,6 +110,20 @@ Guardar la carpeta **cifrada**, fuera del repo (tiene teléfonos y CLABEs). Las 
 - Si se filtra una llave: revocarla en su servicio, poner la nueva en Netlify y volver a publicar; anotar la nueva fecha en Vencimientos.
 - Si se pierde el acceso a un correo de administrador: otro administrador lo quita de `ADMIN_CORREOS`.
 
+## Mudanza a Hostinger (en preparación)
+
+Decisión de diciembre de 2026: Abre tu cocina se muda al VPS de Hostinger (el mismo de n8n, Mis Cuentas y CronoDent) para quitar el límite de 125,000 llamadas de Netlify y el riesgo de pausar todos los sitios de la cuenta. Las páginas estáticas de los otros proyectos se quedan en Netlify.
+
+| | Netlify (hoy) | Hostinger (después) |
+| --- | --- | --- |
+| Dinero | $0 con límite duro | $0 extra (el VPS ya se paga) |
+| Límite | 125,000 llamadas por sitio al mes; al pasarlo se pausa toda la cuenta | Sin límite de llamadas; 0.5 CPU y 384 MB para producción |
+| Latencia desde México | ~110 ms | ~300 ms (el VPS está en Malasia) |
+| Publicar | `npm run deploy:app` | `deploy.sh prod main` en el VPS, con vuelta atrás automática |
+| Respaldos | `npm run mudanza` a mano | Diario, verificado y cifrado en Drive |
+
+Paso a paso, scripts y cómo regresar: [`despliegue/hostinger/README.md`](../../despliegue/hostinger/README.md). Primero el sitio de pruebas (`stg.abretucocina.com`), luego producción con el modo `SOLO_LECTURA` durante el cambio.
+
 ## Mudarse de Netlify
 
 Ver el anexo «Mudanza»: Docker con volumen `/datos`, `npm run mudanza` para copiar los almacenes, proxy HTTPS enfrente y `CONFIAR_PROXY=1`.

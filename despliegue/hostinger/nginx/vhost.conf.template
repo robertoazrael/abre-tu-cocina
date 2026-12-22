@@ -1,0 +1,49 @@
+# Abre tu cocina @ nginx-proxy — __ENTORNO__. Generado por deploy.sh; no lo edites en el servidor.
+# Upstream en variable con el DNS de Docker: si Abre tu cocina está caído, nginx -t sigue pasando y los demás sitios no se afectan.
+server {
+  listen 443 ssl;
+  http2 on;
+  server_name __HOSTS__;
+
+  ssl_certificate     __CERT_DIR__/fullchain.pem;
+  ssl_certificate_key __CERT_DIR__/privkey.pem;
+
+  # IP real de la persona cuando entra por Cloudflare (solo se cree el encabezado si viene de una IP de Cloudflare).
+__REALIP__
+  real_ip_header CF-Connecting-IP;
+
+  resolver 127.0.0.11 valid=10s ipv6=off;
+  set $abretucocina http://__UPSTREAM__:8080;
+
+  client_max_body_size 2m;
+  proxy_read_timeout   90s;
+  proxy_send_timeout   90s;
+  proxy_http_version   1.1;
+
+  gzip on;
+  gzip_proxied any;
+  gzip_min_length 1024;
+  gzip_types text/css text/javascript application/javascript application/json application/manifest+json image/svg+xml text/plain application/xml;
+
+  add_header Strict-Transport-Security "max-age=31536000" always;
+  __EXTRA__
+
+  location / {
+    proxy_set_header Host              $host;
+    proxy_set_header X-Real-IP         $remote_addr;
+    proxy_set_header X-Forwarded-For   $remote_addr;
+    proxy_set_header X-Forwarded-Proto https;
+    proxy_set_header Connection        "";
+    proxy_pass $abretucocina;
+  }
+}
+
+server {
+  listen 80;
+  server_name __HOSTS__;
+  location ^~ /.well-known/acme-challenge/ {
+    alias /var/www/certbot/.well-known/acme-challenge/;
+    try_files $uri =404;
+  }
+  location / { return 301 https://$host$request_uri; }
+}

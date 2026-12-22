@@ -106,7 +106,7 @@ npm test                  # costos, privacidad del menú, agente, cuentas, enlac
 | `R2_CUENTA`, `R2_LLAVE`, `R2_SECRETO`, `R2_ESPACIO` | Opcionales. Guardan las fotos en Cloudflare R2. Sin ellas van con los demás datos. Con otro servicio S3 se usa `R2_ENDPOINT`. |
 | `FOTOS_URL` | Opcional. Dirección pública de las fotos (`https://fotos.…`); así no pasan por el servidor. |
 | `MODO_EJEMPLO` | `1` fuerza el modo de ejemplo. |
-| `LIMITE_POR_IP`, `LIMITE_TOTAL` | Llamadas por IP cada 10 minutos (20) y tope por instancia (300). |
+| `LIMITE_POR_IP`, `LIMITE_TOTAL` | Llamadas por IP cada 10 minutos (20) y tope por servidor y por día (300). |
 
 La llave solo vive en el servidor: viaja en el encabezado `x-goog-api-key`, nunca en la URL, el frontend ni los registros.
 

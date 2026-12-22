@@ -80,5 +80,5 @@ No puede crear ni borrar productos o menús, ni ver costos, CLABE, teléfonos o 
 ## Errores y límites
 
 - Errores `{error: "texto para la persona"}` con 400, 401, 403, 404, 409, 413, 429 o 502. Los registros del servidor no llevan llaves ni cuerpos.
-- IA: `LIMITE_POR_IP` (20 cada 10 min), `LIMITE_TOTAL` (300 llamadas por instancia), `LIMITE_COCINAS` por contacto, interruptor del panel.
+- IA: `LIMITE_POR_IP` (20 cada 10 min), `LIMITE_TOTAL` (300 llamadas por servidor al día), `LIMITE_COCINAS` por contacto, interruptor del panel.
 - Foto ≤ 700 KB; relato ≤ 2,500 caracteres; tamaño máximo de solicitud acotado.

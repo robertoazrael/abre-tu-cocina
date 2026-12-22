@@ -93,3 +93,17 @@ test('límite de cocinas desde el panel y excepción por cuenta (con fecha de ve
   assert.equal((await llamar('/api/admin/limites', { cocinas: 0, productos: 10 }, { admin: a })).status, 400);
   await limites(2, 10);
 });
+
+test('modo SOLO_LECTURA: se puede ver, pero nada se guarda', async () => {
+  process.env.SOLO_LECTURA = '1';
+  try {
+    const escribir = await manejar(new Request('http://x/api/codigo', { method: 'POST', body: JSON.stringify({ correo: 'a@b.mx' }) }), { ip: 'sl' });
+    assert.equal(escribir.status, 503);
+    assert.match((await escribir.json()).error, /cambiando de casa/);
+    assert.equal(escribir.headers.get('retry-after'), '300');
+    const ver = await manejar(new Request('http://x/api/agente'), { ip: 'sl' });
+    assert.notEqual(ver.status, 503);
+  } finally {
+    delete process.env.SOLO_LECTURA;
+  }
+});

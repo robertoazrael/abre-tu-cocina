@@ -115,7 +115,7 @@ En la fase `generar` **no se le envían al modelo los costos de los ingredientes
 La lógica está en [`server/http.mjs`](../server/http.mjs):
 
 - La llave vive solo en variables de entorno del servidor y viaja en el encabezado `x-goog-api-key`, nunca en la URL.
-- Registro ligero (apodo + WhatsApp o correo) con cupo de cocinas por contacto (`LIMITE_COCINAS`), límite por IP, tope por instancia (`LIMITE_TOTAL`) y tamaño máximo de solicitud, para que una demo abierta no gaste cuota sin control. La primera versión usaba un «código de demo»; se quitó porque la gente que cocina no lo entendía (ver `docs/como-se-construyo.md`).
+- Registro ligero (apodo + WhatsApp o correo) con cupo de cocinas por contacto (`LIMITE_COCINAS`), límite por IP, tope por servidor y por día (`LIMITE_TOTAL`) y tamaño máximo de solicitud, para que una demo abierta no gaste cuota sin control. La primera versión usaba un «código de demo»; se quitó porque la gente que cocina no lo entendía (ver `docs/como-se-construyo.md`).
 - Los errores se registran sin la llave ni el cuerpo de la solicitud.
 
 ## 6. Cuenta, cocina guardada y menú
