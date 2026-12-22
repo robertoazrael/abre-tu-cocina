@@ -74,5 +74,5 @@ WhatsApp no está conectado al sistema: el cliente y la cocinera usan su propio 
 
 - Las páginas son Markdown en `docs/manual/`. El número del archivo dice la sección.
 - Los diagramas son texto (Mermaid) dentro del mismo Markdown: se cambian como cualquier línea y se revisan en git.
-- Después de editar, `npm run docs` vuelve a armar `docs/manual.html`. Se abre con doble clic (necesita internet para dibujar los diagramas).
+- Después de editar, `npm run docs` vuelve a armar `docs/manual.html`. Se abre con doble clic y funciona sin internet: marked y Mermaid van dentro del archivo (copias fijas en `docs/manual/vendor`).
 - Regla: **quien cambia el comportamiento cambia la página** en el mismo commit. Si agregas un almacén, actualiza «Datos»; si agregas una ruta, «API»; si cambias una pantalla, «Pantallas» y el manual de usuario.

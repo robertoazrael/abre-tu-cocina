@@ -122,6 +122,8 @@ Decisión de diciembre de 2026: Abre tu cocina se muda al VPS de Hostinger (el m
 | Publicar | `npm run deploy:app` | `deploy.sh prod main` en el VPS, con vuelta atrás automática |
 | Respaldos | `npm run mudanza` a mano | Diario, verificado y cifrado en Drive |
 
+> **Bloqueo antes de mudarse:** Hostinger limitó la CPU del VPS el 15 de noviembre de 2026 y el 19 la limitó más fuerte, porque el servidor gastó sus créditos de CPU. Mientras siga así, nada se muda: primero hay que encontrar qué la consume (`top`, `docker stats`), corregirlo y quitar el límite en hPanel. Mudarse con el límite activo haría lentos a Abre tu cocina, CronoDent y n8n a la vez. Detalle en la guía de abajo.
+
 Paso a paso, scripts y cómo regresar: [`despliegue/hostinger/README.md`](../../despliegue/hostinger/README.md). Primero el sitio de pruebas (`stg.abretucocina.com`), luego producción con el modo `SOLO_LECTURA` durante el cambio.
 
 ## Mudarse de Netlify

@@ -7,8 +7,9 @@
 //                         · 3 técnica · 4 operación. El título es el primer «# ».
 //   ANEXOS (abajo)        documentos que ya existían en docs/, se incluyen tal cual.
 // Los diagramas van en bloques ```mermaid (UML: casos de uso, clases, entidad-relación, secuencia,
-// estados, componentes y despliegue). El HTML los dibuja con Mermaid y el Markdown con marked,
-// las dos desde jsDelivr con versión fija: hace falta internet para verlos.
+// estados, componentes y despliegue). El HTML los dibuja con Mermaid y el Markdown con marked.
+// Las dos librerías están copiadas en docs/manual/vendor (versión fija) y se meten dentro del
+// HTML: así abre sin internet, con doble clic y en visores que bloquean la red.
 
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
@@ -35,7 +36,11 @@ function titulo(texto, archivo) {
 }
 
 const datos = JSON.stringify(paginas).replace(/</g, '\\u003c');
+// Dentro de <script>, «</script» y «<!--» romperían la página: se escriben con \x3C, que en JS es «<».
+const libreria = (f) => readFileSync(join(carpeta, 'vendor', f), 'utf8').replace(/<\/script/gi, '\\x3C/script').replace(/<!--/g, '\\x3C!--');
 const html = readFileSync(join(raiz, 'docs', 'manual', 'plantilla.html'), 'utf8')
+  .replace('/*__MARKED__*/', () => libreria('marked.umd.js'))
+  .replace('/*__MERMAID__*/', () => libreria('mermaid.min.js'))
   .replace('/*__PAGINAS__*/[]', () => datos)
   .replace('__GENERADO__', new Date().toISOString().slice(0, 10));
 writeFileSync(join(raiz, 'docs', 'manual.html'), html);

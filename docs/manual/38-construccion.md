@@ -98,5 +98,5 @@ Historia completa: anexo «Cómo se construyó».
 | Medir espacio lee todo | Lento con muchos datos | Contadores al escribir |
 | Límites por instancia en memoria | Cada instancia de función cuenta por separado | Contador global en el almacén |
 | Sondeo cada 8 s | Gasto de invocaciones con muchas cocinas abiertas | Ajustar intervalo o usar avisos |
-| Mermaid y marked desde CDN en la documentación | Sin internet no se ven los diagramas | Copiarlos a `docs/vendor` si se necesita fuera de línea |
+| Mermaid y marked copiados en `docs/manual/vendor` | Hay que actualizarlos a mano (versión fija) | Bajar la versión nueva y correr `npm run docs` |
 | `app.js` de 2,400 líneas | Difícil de navegar | Partir por vista cuando se toque |

@@ -24,6 +24,24 @@ Mismo modelo que CronoDent y Mis Cuentas: **carpeta propia, contenedor propio y 
 
 Límites por contenedor: prod 0.5 CPU y 384 MB; stg 0.25 CPU y 256 MB (usa unos 20 MB en reposo). Sistema de archivos de solo lectura salvo `/datos`, sin privilegios, sin puertos propios.
 
+## ⛔ Antes de todo: el VPS tiene la CPU limitada
+
+Hostinger avisó por correo que el VPS gastó sus créditos de CPU: lo limitó el 15 de noviembre de 2026 y el 19 puso un **límite más estricto** que no se quita solo. Mientras siga, todo el servidor va más lento (n8n, Mis Cuentas, CronoDent) y sumar Abre tu cocina lo empeora. Si se quita el límite sin arreglar la causa, regresa.
+
+No se hace ningún paso de esta guía hasta que esto quede resuelto:
+
+1. En hPanel → VPS → **Uso de CPU**: ver si el límite sigue activo y desde cuándo sube el consumo.
+2. Por SSH, ver quién come la CPU:
+   ```bash
+   top -o %CPU            # procesos del sistema
+   docker stats --no-stream   # consumo por contenedor
+   ```
+   Lo sospechoso: un flujo de n8n en bucle o con disparador muy frecuente, Postgres de n8n sin limpiar ejecuciones viejas (`EXECUTIONS_DATA_PRUNE`), MySQL de CronoDent, o algo que no reconozcas (correr el escáner de malware de hPanel).
+3. Corregir la causa y, ya con el consumo bajo, quitar el límite en hPanel (se puede una vez por semana).
+4. Dejar pasar unos días con la gráfica tranquila. Entonces sí, el paso 1 (staging).
+
+Abre tu cocina pesa poco (en la prueba local usó ~20 MB de RAM y casi nada de CPU, y aquí queda topado a 0.5 CPU en producción y 0.25 en pruebas), pero la *consulta* de Mis pedidos cada 8 segundos es tráfico constante. Si la CPU del VPS ya está al límite, conviene subir de plan (KVM 2) o quedarse en Netlify por ahora.
+
 ## ⚠️ Antes de decidir: el VPS está en Malasia
 
 Desde México, conectar con el VPS tarda **~300 ms** contra ~110 ms de Netlify (medido el 2026-12-21). Con Cloudflare enfrente, las páginas y archivos con `?v=` se sirven desde México, pero **cada llamada a `/api` va y viene a Kuala Lumpur** (+250–300 ms). Se nota poco en esta app, pero se nota. Si Hostinger permite cambiar el VPS a un centro de datos en América, conviene hacerlo antes (también le ayuda a CronoDent y a n8n).

@@ -78,16 +78,18 @@
       <input id="buscar" type="search" placeholder="Buscar en toda la documentación…" aria-label="Buscar" />
     </header>
     <nav id="indice" aria-label="Índice"></nav>
-    <main id="pagina"><p>Cargando…</p></main>
+    <main id="pagina"><p>Cargando… Si esto no cambia, avísale a quien mantiene el sistema: el archivo está incompleto.</p></main>
     <div id="grande" role="dialog" aria-label="Diagrama ampliado"><div></div></div>
 
-    <script type="module">
-      import { marked } from 'https://cdn.jsdelivr.net/npm/marked@15/lib/marked.esm.js';
-      import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs';
+    <!-- marked y Mermaid van dentro de este mismo archivo: funciona sin internet y con doble clic. -->
+    <script>/*__MARKED__*/</script>
+    <script>/*__MERMAID__*/</script>
+    <script>
+      const { marked, mermaid } = globalThis;
 
       const PAGINAS = /*__PAGINAS__*/[];
       const GENERADO = '__GENERADO__';
-      mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', theme: 'base', themeVariables: { primaryColor: '#FFF1CC', primaryBorderColor: '#1645B9', primaryTextColor: '#172448', lineColor: '#4f587a', fontFamily: 'system-ui, sans-serif' } });
+      if (mermaid) mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', theme: 'base', themeVariables: { primaryColor: '#FFF1CC', primaryBorderColor: '#1645B9', primaryTextColor: '#172448', lineColor: '#4f587a', fontFamily: 'system-ui, sans-serif' } });
 
       const $ = (s) => document.querySelector(s);
       const slug = (t) => t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
@@ -139,7 +141,7 @@
           div.textContent = c.textContent;
           c.parentElement.replaceWith(div);
         }
-        try { await mermaid.run({ nodes: main.querySelectorAll('.mermaid') }); } catch (e) { console.error(e); }
+        if (mermaid) try { await mermaid.run({ nodes: main.querySelectorAll('.mermaid') }); } catch (e) { console.error(e); }
         $('#cerrar-todo').onclick = () => main.querySelectorAll('details.sec').forEach((d) => (d.open = false));
         $('#abrir-todo').onclick = () => main.querySelectorAll('details.sec').forEach((d) => (d.open = true));
         if (sec) { const d = document.getElementById(sec); if (d) { d.open = true; d.scrollIntoView(); } } else window.scrollTo(0, 0);
