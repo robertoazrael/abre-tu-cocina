@@ -17,7 +17,7 @@ IMAGEN="abretucocina:$ENTORNO"
 UID_APP=1000                                           # usuario «node» de la imagen
 
 if [ "$ENTORNO" = prod ]; then
-  HOSTS=(abretucocina.com)
+  HOSTS=(abretucocina.com www.abretucocina.com)   # el primero es el principal; www redirige a él
   VHOST="abretucocina.conf"
   MEMORIA="384m"; CPUS="0.5"; HEAP_MB=256
   EXTRA=""

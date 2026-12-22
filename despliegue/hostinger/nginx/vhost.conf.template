@@ -8,6 +8,9 @@ server {
   ssl_certificate     __CERT_DIR__/fullchain.pem;
   ssl_certificate_key __CERT_DIR__/privkey.pem;
 
+  # Un solo nombre: www y cualquier otro alias van al principal (en stg no cambia nada).
+  if ($host != "__PRINCIPAL__") { return 301 https://__PRINCIPAL__$request_uri; }
+
   # IP real de la persona cuando entra por Cloudflare (solo se cree el encabezado si viene de una IP de Cloudflare).
 __REALIP__
   real_ip_header CF-Connecting-IP;

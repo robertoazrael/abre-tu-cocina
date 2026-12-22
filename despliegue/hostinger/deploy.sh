@@ -81,7 +81,7 @@ REALIP="$(echo "$IPS" | sed 's/.*/  set_real_ip_from &;/')"
 
 NUEVO="$(mktemp)"
 awk -v r="$REALIP" '$0 == "__REALIP__" { print r; next } { print }' "$AQUI/nginx/$PLANTILLA" \
-  | sed -e "s#__HOSTS__#${HOSTS[*]}#g" -e "s#__CERT_DIR__#$CERT_DIR#g" -e "s#__UPSTREAM__#$CONTENEDOR#g" \
+  | sed -e "s#__HOSTS__#${HOSTS[*]}#g" -e "s#__PRINCIPAL__#${HOSTS[0]}#g" -e "s#__CERT_DIR__#$CERT_DIR#g" -e "s#__UPSTREAM__#$CONTENEDOR#g" \
         -e "s#__ENTORNO__#$ENTORNO#g" -e "s#__EXTRA__#$EXTRA#g" >"$NUEVO"
 DESTINO="$NGINX_CONF_DIR/$VHOST"
 if ! cmp -s "$NUEVO" "$DESTINO"; then
