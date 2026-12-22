@@ -9,6 +9,8 @@ Regla de fondo: el kit es gratis y sirve de demo; se cobra por ayudantes que aho
 - Dictar el relato también en la computadora; relato de hasta 2500 caracteres.
 
 ## Siguiente
+- **Cuántos puedes vender en cada venta** (existencias desde el inicio). Hoy en Mis pedidos un solo botón dice «Se acabó o quedan pocos» y confunde. Separarlo en dos: **«Se acabó»** (cierra ese platillo) y **«Cuántos tengo»** (existencias). Y al armar el menú preguntar, para cada platillo, cuántos puede hacer **por venta** (un solo día, cada día o cada horario), con un valor sugerido para que no quede infinito. Con eso van los avisos mientras cocina, también en el modo *Atiende tu cocina en vivo*: «De los 20 que dijiste, ya quedan 3». Al llegar a 0, el menú lo marca agotado solo. Idea de Roberto tras la prueba del 22 de diciembre de 2026.
+- **Entrar sin contraseña de correo**: con la huella o la cara del teléfono (llaves de acceso), o abriendo un teléfono nuevo desde el que ya tiene sesión (código QR). El correo queda solo para recuperar la cuenta. El primer cocinero real no pudo entrar porque no recordaba la contraseña de su correo, y además baja el gasto de Resend (100 correos al día).
 - **Roadmap dentro del panel** (Fase 4): esta lista, editable y con estado.
 - **Video tutorial con una persona a cuadro** (Roberto) explicando paso a paso: los usuarios no son técnicos. No hace falta demo: lo gratis es la demo.
 - **Guía de estilo de su cocina** (gratis): con sus colores, su nombre y sus platillos se le arman instrucciones listas para copiar a Meta AI en WhatsApp, Gemini o ChatGPT (versiones gratis), con tamaño cuadrado y fondo, para que genere fotos de sus platillos y las suba.
