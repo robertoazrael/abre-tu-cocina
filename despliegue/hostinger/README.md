@@ -69,7 +69,7 @@ Desde México, conectar con el VPS tarda **~300 ms** contra ~110 ms de Netlify (
    ```
    **Antes** del primer deploy. Si se te pasa, `status.sh` avisa y `deploy.sh` lo reinstala.
 
-5. **Respaldo cifrado en Drive:** `rclone config` → nuevo remote `abretucocina-crypt`, tipo `crypt`, sobre `gdrive-mentematica:Backups/abretucocina/cifrado`, con dos contraseñas nuevas guardadas en tu gestor de contraseñas (sin ellas el respaldo no se puede abrir).
+5. **Respaldo cifrado en Drive:** `rclone config` → nuevo remote `abretucocina-crypt`, tipo `crypt`, sobre `gdrive-personal:Backups/abretucocina/cifrado`, con dos contraseñas nuevas guardadas en tu gestor de contraseñas (sin ellas el respaldo no se puede abrir).
 
 6. **Cron** (`crontab -e` de `ubuntu`; CronoDent respalda a las 4:30):
    ```
