@@ -15,9 +15,9 @@ read -rsp "Token personal de Netlify (no se muestra ni se guarda): " TOKEN; echo
 
 contar() {
   docker run --rm --user "$UID_APP" -v "$DIR/datos:/datos:ro" --entrypoint sh "abretucocina:$VERSION" -c \
-    'for d in /datos/*/; do [ -d "$d" ] && echo "  $(basename "$d"): $(find "$d" -type f -name "*.json" | wc -l)"; done'
+    'for d in /datos/*/; do [ -d "$d" ] && echo "  $(basename "$d"): $(find "$d" -type f -name "*.json" | wc -l)"; done; true'
 }
-echo "Antes:"; contar
+echo "Antes:"; contar || true
 echo "⏸️ Deteniendo $CONTENEDOR mientras se copia"
 docker stop "$CONTENEDOR" >/dev/null || true
 trap 'docker start "$CONTENEDOR" >/dev/null && echo "▶️ $CONTENEDOR arrancado"' EXIT
