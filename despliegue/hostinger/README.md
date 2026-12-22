@@ -71,7 +71,7 @@ Desde México, conectar con el VPS tarda **~300 ms** contra ~110 ms de Netlify (
 
 5. **Respaldo cifrado en Drive:** `rclone config` → nuevo remote `abretucocina-crypt`, tipo `crypt`, sobre `gdrive-personal:Backups/abretucocina/cifrado`, con dos contraseñas nuevas guardadas en tu gestor de contraseñas (sin ellas el respaldo no se puede abrir).
 
-6. **Cron** (`crontab -e` de `ubuntu`; CronoDent respalda a las 4:30):
+6. **Cron**, solo producción (staging no se respalda: son datos de prueba). `crontab -e` de `ubuntu`; CronoDent respalda a las 4:30. Se guardan 7 en el VPS y 30 días en Drive; para cambiarlo, anteponer `DIAS_NUBE=… DIAS_LOCAL=…` (ver «Respaldos» en el manual, Operación):
    ```
    0 5 * * * /home/ubuntu/abretucocina/codigo/despliegue/hostinger/respaldo.sh prod >> /home/ubuntu/abretucocina/prod/respaldos/respaldo.log 2>&1
    ```

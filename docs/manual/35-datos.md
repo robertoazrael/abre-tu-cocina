@@ -151,4 +151,4 @@ Fuera del almacén:
 
 ## Respaldos y mudanza
 
-`npm run mudanza -- <origen> <destino>` copia **todos** los almacenes de la lista `ALMACENES` entre Netlify Blobs y una carpeta. La copia lleva datos personales: guardarla cifrada y nunca en el repo. Las fotos en R2 no se copian con este script (se respaldan en Cloudflare). Detalle en el anexo «Mudanza».
+`npm run mudanza -- <origen> <destino>` copia **todos** los almacenes de la lista `ALMACENES` entre Netlify Blobs y una carpeta. La copia lleva datos personales: guardarla cifrada y nunca en el repo. Las fotos en R2 no se copian con este script (se respaldan en Cloudflare). Detalle en el anexo «Mudanza». En el VPS, producción se respalda sola cada noche (ver Operación → Respaldos).

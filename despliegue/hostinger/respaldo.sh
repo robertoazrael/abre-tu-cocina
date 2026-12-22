@@ -2,14 +2,17 @@
 # Respaldo de los datos de Abre tu cocina (mismo modelo que CronoDent y Mis Cuentas).
 #  1. tar.gz de /datos sacado del contenedor (las escrituras son atómicas: archivo temporal + rename).
 #  2. Verificación: gzip -t y que cada JSON se pueda leer.
-#  3. Local: 14 respaldos en ~/abretucocina/<ambiente>/respaldos/.
-#  4. Drive CIFRADO ($REMOTE): 60 días, más el del día 1 de cada mes en mensual/. Llevan teléfonos y CLABEs.
+#  3. Local: los últimos DIAS_LOCAL respaldos (7) en ~/abretucocina/<ambiente>/respaldos/.
+#  4. Drive CIFRADO ($REMOTE): los de los últimos DIAS_NUBE días (30). Nada más viejo: no crece con los años.
+#     Llevan teléfonos y CLABEs. Para cambiarlo, en la línea del cron: DIAS_NUBE=15 DIAS_LOCAL=5 …/respaldo.sh prod
 #  5. estado.json sin datos personales.
 # USO: respaldo.sh prod|stg [--sin-nube]
-# Cron (ubuntu): 0 5 * * * /home/ubuntu/abretucocina/codigo/despliegue/hostinger/respaldo.sh prod >> /home/ubuntu/abretucocina/prod/respaldos/respaldo.log 2>&1
+# Cron (ubuntu, solo producción): 0 5 * * * /home/ubuntu/abretucocina/codigo/despliegue/hostinger/respaldo.sh prod >> /home/ubuntu/abretucocina/prod/respaldos/respaldo.log 2>&1
 AQUI="$(cd "$(dirname "$0")" && pwd)"
 source "$AQUI/lib.sh" "${1:-}"
 NUBE=1; [ "${2:-}" = --sin-nube ] && NUBE=0
+DIAS_LOCAL="${DIAS_LOCAL:-7}"; DIAS_NUBE="${DIAS_NUBE:-30}"
+[[ "$DIAS_LOCAL" =~ ^[1-9][0-9]*$ && "$DIAS_NUBE" =~ ^[1-9][0-9]*$ ]] || { echo "❌ DIAS_LOCAL y DIAS_NUBE deben ser números mayores que 0"; exit 1; }
 umask 077
 R_DIR="$DIR/respaldos"; mkdir -p "$R_DIR"; chmod 700 "$R_DIR"
 exec 9>"$R_DIR/.lock"; flock -n 9 || { echo "$(date -Is) ya hay un respaldo en curso"; exit 1; }
@@ -47,7 +50,7 @@ PY
   ( cd "$R_DIR" && sha256sum "$NOMBRE" >"$NOMBRE.sha256" )
 fi
 
-{ ls -1t "$R_DIR"/abretucocina-"$ENTORNO"_*.tar.gz 2>/dev/null || true; } | tail -n +15 | while read -r f; do rm -f -- "$f" "$f.sha256"; done
+{ ls -1t "$R_DIR"/abretucocina-"$ENTORNO"_*.tar.gz 2>/dev/null || true; } | tail -n +$((DIAS_LOCAL + 1)) | while read -r f; do rm -f -- "$f" "$f.sha256"; done
 
 if [ "$ESTADO" = ok ] && [ "$NUBE" = 1 ]; then
   if rclone listremotes | grep -qx "${REMOTE%%:*}:"; then
@@ -55,8 +58,7 @@ if [ "$ESTADO" = ok ] && [ "$NUBE" = 1 ]; then
     if "${R[@]}" copy "$R_DIR/$NOMBRE" "${REMOTE}diario/" && "${R[@]}" copy "$R_DIR/$NOMBRE.sha256" "${REMOTE}diario/" \
        && rclone lsf "${REMOTE}diario/" | grep -qx "$NOMBRE"; then
       NUBE_OK=true
-      [ "$(date +%d)" = 01 ] && "${R[@]}" copy "$R_DIR/$NOMBRE" "${REMOTE}mensual/" || true
-      "${R[@]}" delete "${REMOTE}diario/" --min-age 60d --drive-use-trash=false || true
+      "${R[@]}" delete "${REMOTE}diario/" --min-age "${DIAS_NUBE}d" --drive-use-trash=false || true
     else ESTADO=warn; ERROR="la subida a Drive falló"; fi
   else ESTADO=warn; ERROR="no existe el remote ${REMOTE%%:*}: (ver README)"; fi
 fi

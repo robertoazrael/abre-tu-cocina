@@ -96,11 +96,66 @@ npm run deploy:app
 
 ## Respaldos
 
-```bash
-NETLIFY_SITE_ID=… NETLIFY_AUTH_TOKEN=… npm run mudanza -- netlify ./respaldo-2026-12-21
+Desde la mudanza a Hostinger (22 de diciembre de 2026) producción se respalda sola cada día. En Netlify no había nada de esto: había que copiar los datos a mano. **Staging no se respalda**: son datos de prueba y se pueden volver a copiar.
+
+### Qué hace cada noche
+
+A las **5:00** (hora del servidor), el cron del usuario `ubuntu` corre `respaldo.sh prod`. Va después de Mis Cuentas (3:30) y CronoDent (4:30) para no encimarse.
+
+```mermaid
+flowchart LR
+  datos[(Datos de producción<br/>~/abretucocina/prod/datos)] --> tar[Copia comprimida<br/>.tar.gz]
+  tar --> rev{¿Se lee bien?<br/>gzip y cada JSON}
+  rev -- sí --> local[Disco del VPS<br/>últimos 7]
+  rev -- sí --> drive[Drive personal, cifrado<br/>últimos 30 días]
+  rev -- no --> alerta[estado.json: error]
 ```
 
-Guardar la carpeta **cifrada**, fuera del repo (tiene teléfonos y CLABEs). Las fotos de R2 viven en Cloudflare.
+1. Saca una copia comprimida de todos los datos, sin detener el sitio. Cada dato se escribe completo o no se escribe, así que la copia nunca queda a medias.
+2. La revisa: que el archivo no esté dañado y que **cada** dato se pueda leer. Si algo falla, no la sube y lo anota como error.
+3. Guarda las **últimas 7** en el disco del VPS (`~/abretucocina/prod/respaldos/`).
+4. La sube **cifrada** a tu Drive personal (`Backups/abretucocina/cifrado`) y borra allá las de **más de 30 días**. Llevan teléfonos y CLABEs: en Drive solo se ven nombres revueltos, y sin las dos contraseñas (en tu gestor de contraseñas) nadie las abre.
+5. Deja el resultado en `estado.json` (sin datos personales), que es lo que muestra `status.sh`.
+
+Así nunca hay más de un mes hacia atrás y Drive no crece con los años: cada respaldo pesa unos KB.
+
+### Cambiar cuánto se guarda
+
+Se cambia en la terminal, sin tocar el código. Entrar con `ssh Hostinger-VPS` y luego `sudo -u ubuntu crontab -e`. La línea es:
+
+```
+0 5 * * * /home/ubuntu/abretucocina/codigo/despliegue/hostinger/respaldo.sh prod >> /home/ubuntu/abretucocina/prod/respaldos/respaldo.log 2>&1
+```
+
+Para guardar, por ejemplo, 15 días en Drive y 5 en el VPS, se antepone `DIAS_NUBE=15 DIAS_LOCAL=5 ` a la ruta del script. Sin esas variables valen 30 y 7. Para cambiar la hora, los dos primeros números (minuto y hora).
+
+### Revisar que funciona
+
+| Qué | Comando (en el VPS, como `ubuntu`) |
+| --- | --- |
+| Último respaldo | `bash ~/abretucocina/codigo/despliegue/hostinger/status.sh prod` (línea «respaldo») |
+| Historial | `tail ~/abretucocina/prod/respaldos/respaldo.log` |
+| Qué hay en Drive | `rclone lsl abretucocina-crypt:prod/diario/` |
+| Respaldar ahora | `bash ~/abretucocina/codigo/despliegue/hostinger/respaldo.sh prod` |
+
+### Recuperar
+
+1. Elegir el respaldo: el del VPS, o bajarlo de Drive con `rclone copy abretucocina-crypt:prod/diario/<archivo>.tar.gz .` (y su `.sha256`; `sha256sum -c` debe decir OK).
+2. Respaldar primero lo que hay ahora (`respaldo.sh prod`), por si hace falta regresar.
+3. Detener el sitio, cambiar los datos y arrancarlo:
+   ```bash
+   docker stop abretucocina-prod
+   mv ~/abretucocina/prod/datos ~/abretucocina/prod/datos.antes
+   mkdir -m 700 ~/abretucocina/prod/datos && tar -xzf <archivo>.tar.gz -C ~/abretucocina/prod/datos
+   docker start abretucocina-prod
+   ```
+4. Revisar con `status.sh prod` y abrir un menú. Si todo está bien, borrar `datos.antes`.
+
+Las fotos no van en este respaldo: viven en Cloudflare R2.
+
+### Copia manual desde Netlify
+
+Mientras el sitio de Netlify siga existiendo (en solo lectura), sus datos se pueden copiar a una carpeta con `NETLIFY_SITE_ID=… NETLIFY_AUTH_TOKEN=… npm run mudanza -- netlify ./copia`. Guardarla cifrada y fuera del repo.
 
 ## Seguridad y privacidad (operación)
 
@@ -110,17 +165,19 @@ Guardar la carpeta **cifrada**, fuera del repo (tiene teléfonos y CLABEs). Las 
 - Si se filtra una llave: revocarla en su servicio, poner la nueva en Netlify y volver a publicar; anotar la nueva fecha en Vencimientos.
 - Si se pierde el acceso a un correo de administrador: otro administrador lo quita de `ADMIN_CORREOS`.
 
-## Mudanza a Hostinger (en preparación)
+## Mudanza a Hostinger (hecha el 22 de diciembre de 2026)
+
+Producción y staging corren en el VPS de Hostinger desde el 22 de diciembre de 2026, 1:30 de la mañana. Netlify quedó en `SOLO_LECTURA=1` unas semanas por si hubiera que regresar; `proyecto.abretucocina.com` sigue en Netlify (página estática).
 
 Decisión de diciembre de 2026: Abre tu cocina se muda al VPS de Hostinger (el mismo de n8n, Mis Cuentas y CronoDent) para quitar el límite de 125,000 llamadas de Netlify y el riesgo de pausar todos los sitios de la cuenta. Las páginas estáticas de los otros proyectos se quedan en Netlify.
 
-| | Netlify (hoy) | Hostinger (después) |
+| | Netlify (antes) | Hostinger (ahora) |
 | --- | --- | --- |
 | Dinero | $0 con límite duro | $0 extra (el VPS ya se paga) |
 | Límite | 125,000 llamadas por sitio al mes; al pasarlo se pausa toda la cuenta | Sin límite de llamadas; 0.5 CPU y 384 MB para producción |
 | Latencia desde México | ~110 ms | ~300 ms (el VPS está en Malasia) |
 | Publicar | `npm run deploy:app` | `deploy.sh prod main` en el VPS, con vuelta atrás automática |
-| Respaldos | `npm run mudanza` a mano | Diario, verificado y cifrado en Drive |
+| Respaldos | `npm run mudanza` a mano | Diario, verificado y cifrado en Drive, máximo 30 días (ver «Respaldos») |
 
 > **Bloqueo antes de mudarse:** Hostinger limitó la CPU del VPS el 15 de noviembre de 2026 y el 19 la limitó más fuerte, porque el servidor gastó sus créditos de CPU. Mientras siga así, nada se muda: primero hay que encontrar qué la consume (`top`, `docker stats`), corregirlo y quitar el límite en hPanel. Mudarse con el límite activo haría lentos a Abre tu cocina, CronoDent y n8n a la vez. Detalle en la guía de abajo. *Revisado el 21 de diciembre: la CPU está en 5–7 % y el límite ya no aparece en hPanel; se puede seguir.*
 
